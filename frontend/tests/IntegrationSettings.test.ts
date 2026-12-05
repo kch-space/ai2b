@@ -59,6 +59,26 @@ describe('server-backed integration settings', () => {
     expect(wrapper.get('pre').text()).toBe('<script>not executable</script>')
     expect(wrapper.find('script').exists()).toBe(false)
   })
+  it('shows saved integrations in summary mode and toggles the feature without editing credentials', async () => {
+    vi.mocked(saveIntegration).mockResolvedValue({
+      ...overviewFixture.ai, kind: 'AI', enabled: true, version: 2,
+    })
+    wrapper = mount(IntegrationSettings, { props: { kind: 'ai' } }); await flushPromises()
+    const button = (label: string) => wrapper!.findAll('button').find(b => b.text() === label)!
+    expect(wrapper.get<HTMLFormElement>('form').element.style.display).toBe('none')
+    await button('开启手动分析').trigger('click')
+    expect(saveIntegration).not.toHaveBeenCalled()
+    await button('确认开启手动分析').trigger('click')
+    await flushPromises()
+    expect(saveIntegration).toHaveBeenCalledWith('ai', {
+      version: overviewFixture.ai.version, enabled: true, settings: overviewFixture.ai.settings, clearSecret: false,
+    }, expect.any(AbortSignal))
+    expect(button('关闭手动分析').isVisible()).toBe(true)
+    await button('编辑配置').trigger('click')
+    expect(wrapper.get<HTMLFormElement>('form').element.style.display).toBe('')
+    await button('收起配置').trigger('click')
+    expect(wrapper.get<HTMLFormElement>('form').element.style.display).toBe('none')
+  })
   it('requires an explicit confirmation to delete an AI key without changing model settings', async () => {
     vi.mocked(saveIntegration).mockResolvedValue({ ...overviewFixture.ai, kind: 'AI', secretConfigured: false, version: 2 })
     wrapper = mount(IntegrationSettings, { props: { kind: 'ai' } }); await flushPromises()

@@ -2,7 +2,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from '../src/components/Dashboard.vue'
 import MarketProviders from '../src/components/MarketProviders.vue'
-import { defaults, savePreferences } from '../src/settings/preferences'
 
 const wrappers: ReturnType<typeof mount>[] = []
 const collectedAt = '2026-12-05T03:00:00Z'
@@ -73,13 +72,12 @@ describe('third-party dashboard', () => {
     expect(history?.text()).toContain('等待采集')
   })
 
-  it('uses the saved overview refresh interval', async () => {
+  it('refreshes the overview every 30 seconds', async () => {
     vi.useFakeTimers()
-    savePreferences({ ...defaults(), refreshSeconds: 15 })
     const fetch = mockFeeds([])
     wrappers.push(mount(Dashboard))
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(14999)
+    await vi.advanceTimersByTimeAsync(29999)
     expect(fetch).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(fetch).toHaveBeenCalledTimes(2)

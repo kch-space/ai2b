@@ -1,33 +1,3 @@
-/** Browser-only display preferences. Legacy integration drafts are ignored and dropped on save. */
-export interface Preferences {
-  version: 1
-  refreshSeconds: 15 | 30 | 60
-  telegram: { chatId: string; minimumSeverity: 'P0' | 'P1'; includeEvidence: boolean }
-  ai: { baseUrl: string; model: string; temperature: string; maxTokens: string }
-}
-export const STORAGE_KEY = 'ai2b.ui-preferences.v1'
-export function defaults(): Preferences {
-  return { version: 1, refreshSeconds: 30,
-    telegram: { chatId: '', minimumSeverity: 'P1', includeEvidence: true },
-    ai: { baseUrl: 'https://api.openai.com/v1', model: '', temperature: '0.2', maxTokens: '1024' } }
-}
-const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object'
-export function readPreferences(): Preferences {
-  const result = defaults()
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-    if (!object(data) || data.version !== 1) return result
-    if (typeof data.refreshSeconds === 'number' && [15, 30, 60].includes(data.refreshSeconds)) result.refreshSeconds = data.refreshSeconds as Preferences['refreshSeconds']
-
-  } catch { /* Storage unavailable or corrupt: safe defaults, no automatic overwrites. */ }
-  return result
-}
-export function savePreferences(value: Preferences): void {
-  // Whitelist every field, even if a caller supplied extra secret fields.
-  const clean = { version: 1, refreshSeconds: value.refreshSeconds }
-  if (![15, 30, 60].includes(value.refreshSeconds)) throw new Error('显示偏好参数无效')
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(clean))
-}
 export function validateBaseUrl(value: string): string | null {
   try {
     const url = new URL(value)
@@ -43,7 +13,7 @@ export function validateTelegram(token: string, chatId: string, requireChatId = 
   if ((requireChatId || chatId.trim()) && !/^-?\d{1,20}$/.test(chatId.trim())) errors.push('Chat ID 需为数字，群组 ID 通常是负数；不要填写手机号。')
   return errors
 }
-export function validateAI(config: Preferences['ai'], key: string): string[] {
+export function validateAI(config: { baseUrl: string; model: string; temperature: string; maxTokens: string }, key: string): string[] {
   const errors: string[] = []
   const urlError = validateBaseUrl(config.baseUrl.trim())
   if (urlError) errors.push(urlError)

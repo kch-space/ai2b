@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,6 +16,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+
+import com.ai2b.crypto.integration.IntegrationClients;
+import com.ai2b.crypto.integration.IntegrationService;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.HttpUrl;
@@ -25,18 +31,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
 @Transactional
 class ProviderServiceTest {
-    private static final String SYMBOL = "BTCUSDT_PERP.A";
+    private static final String SYMBOL = "BTWUSDT_PERP.A";
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-05T08:02:00Z"), ZoneOffset.UTC);
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SignalHistory signalHistory;
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
+    @Autowired private IntegrationService integrations;
+    @Autowired private TransactionTemplate transactions;
     private final ProviderHttpClient http = mock(ProviderHttpClient.class);
 
     @Test
@@ -74,11 +83,16 @@ class ProviderServiceTest {
     }
 
     @Test
-    void evaluatesOnlyAlignedClosedSamplesAndDoesNotInventBuyVolume() throws Exception {
-        var service = service("", "dummy-coinalyze");
+    void scansBtwAndExposesItsAutomaticTelegramReceipt() throws Exception {
+        var service = new ProviderService(http, mapper, jdbc, CLOCK, signalHistory, "", "dummy-coinalyze",
+                "BTCUSDT_PERP.A,ETHUSDT_PERP.A,SOLUSDT_PERP.A,XRPUSDT_PERP.A,BNBUSDT_PERP.A,"
+                        + "DOGEUSDT_PERP.A,ADAUSDT_PERP.A," + SYMBOL);
+        integrations.save("TELEGRAM", new IntegrationService.Update(integrations.config("TELEGRAM").version(),
+                true, Map.of("chatId", "-123", "minimumSeverity", "P1", "includeEvidence", true),
+                "123456789:abcdefghijklmnopqrstuvw", false));
         long target = Instant.parse("2026-12-05T07:55:00Z").getEpochSecond();
         var coverage = mapper.readTree("""
-                [{"symbol":"BTCUSDT_PERP.A","base_asset":"BTC","is_perpetual":true,"has_ohlcv_data":true}]
+                [{"symbol":"BTWUSDT_PERP.A","base_asset":"BTW","is_perpetual":true,"has_ohlcv_data":true}]
                 """);
         var candles = mapper.createArrayNode();
         for (int i = 12; i >= -1; i--) {
@@ -107,16 +121,25 @@ class ProviderServiceTest {
         });
         service.collectFutures();
         var overview = service.overview(false);
-        assertThat(overview.signals()).containsExactly(
-                new ProviderSignal(SYMBOL, "MATCH", Instant.ofEpochSecond(target), "2", "0.05", 1, "COMPLETE",
-                        new ProviderSignal.Evidence("20", java.util.Collections.nCopies(12, "10"), "100", "105")));
+        assertThat(overview.signals()).hasSize(8);
+        var match = new ProviderSignal(SYMBOL, "MATCH", Instant.ofEpochSecond(target), "2", "0.05", 1, "COMPLETE",
+                        new ProviderSignal.Evidence("20", java.util.Collections.nCopies(12, "10"), "100", "105"));
+        assertThat(overview.signals()).contains(match);
         var before = Instant.ofEpochSecond(target - 300);
         var after = Instant.ofEpochSecond(target + 300);
         var recorded = signalHistory.page(SYMBOL, "MATCH", before, after, 1, 30);
         assertThat(recorded.items()).hasSize(1);
-        assertThat(recorded.items().getFirst().signal()).isEqualTo(overview.signals().getFirst());
+        assertThat(recorded.items().getFirst().signal()).isEqualTo(match);
+        assertThat(recorded.items().getFirst().delivery().status()).isEqualTo("PENDING");
+        var telegram = mock(IntegrationClients.class);
+        when(telegram.telegramSend(any(), eq("-123"), contains(SYMBOL))).thenReturn("telegram:42");
+        new SignalTelegramWorker(jdbc, transactions, integrations, telegram, CLOCK, true).runOnce();
+        verify(telegram).telegramSend(any(), eq("-123"), contains(SYMBOL));
+        var delivery = signalHistory.page(SYMBOL, "MATCH", before, after, 1, 30).items().getFirst().delivery();
+        assertThat(delivery.status()).isEqualTo("SENT");
+        assertThat(delivery.messageId()).isEqualTo("telegram:42");
         service.collectFutures();
-        assertThat(service("","dummy-coinalyze").replay()).contains(overview.signals().getFirst());
+        assertThat(service("","dummy-coinalyze").replay()).contains(match);
         assertThat(signalHistory.page(SYMBOL, "", before, after, 1, 30).total()).isEqualTo(1);
         var snapshot = overview.feeds().stream().filter(feed -> feed.id().equals("ohlcv-history"))
                 .findFirst().orElseThrow().snapshot();

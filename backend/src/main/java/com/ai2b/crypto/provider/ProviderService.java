@@ -30,6 +30,9 @@ class ProviderService {
     static final String OPEN_INTEREST = "open-interest-history";
     static final List<String> HISTORY = List.of(CANDLES, OPEN_INTEREST, "funding-rate-history",
             "long-short-ratio-history", "liquidation-history");
+    // Two signal feeds plus three auxiliary feeds consume at most 37 calls per round.
+    private static final int MAX_SYMBOLS = 8;
+    private static final int MAX_AUXILIARY_SYMBOLS = 7;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_.-]{1,80}");
     private static final HttpUrl GECKO = HttpUrl.get("https://api.coingecko.com/api/v3/coins/markets");
     private static final HttpUrl COINALYZE = HttpUrl.get("https://api.coinalyze.net/v1/");
@@ -44,6 +47,7 @@ class ProviderService {
     private final List<String> symbols;
     private final Map<String, Attempt> attempts = new ConcurrentHashMap<>();
     private Instant coinalyzePausedUntil = Instant.EPOCH;
+    private boolean refreshedCoverage;
 
     record Attempt(String status, Instant attemptedAt, Instant retryAt, String error) {}
     record Snapshot(Instant collectedAt, JsonNode data) {}
@@ -53,7 +57,7 @@ class ProviderService {
     ProviderService(ProviderHttpClient http, ObjectMapper mapper, JdbcTemplate jdbc, Clock clock, SignalHistory signalHistory,
             @Value("${market.providers.coingecko-key:}") String geckoKey,
             @Value("${market.providers.coinalyze-key:}") String coinalyzeKey,
-            @Value("${market.providers.coinalyze-symbols:BTCUSDT_PERP.A,ETHUSDT_PERP.A}") String symbols) {
+            @Value("${market.providers.coinalyze-symbols:BTCUSDT_PERP.A,ETHUSDT_PERP.A,SOLUSDT_PERP.A,XRPUSDT_PERP.A,BNBUSDT_PERP.A,DOGEUSDT_PERP.A,ADAUSDT_PERP.A,BTWUSDT_PERP.A}") String symbols) {
         this.http = http;
         this.mapper = mapper;
         this.jdbc = jdbc;
@@ -62,8 +66,8 @@ class ProviderService {
         this.geckoKey = geckoKey.strip();
         this.coinalyzeKey = coinalyzeKey.strip();
         this.symbols = Arrays.stream(symbols.split(",")).map(String::strip).distinct().toList();
-        if (this.symbols.isEmpty() || this.symbols.size() > 4 || this.symbols.stream().anyMatch(s -> !ID.matcher(s).matches())) {
-            throw new IllegalArgumentException("Coinalyze 需要 1 至 4 个有效的供应商标的 ID");
+        if (this.symbols.isEmpty() || this.symbols.size() > MAX_SYMBOLS || this.symbols.stream().anyMatch(s -> !ID.matcher(s).matches())) {
+            throw new IllegalArgumentException("Coinalyze 需要 1 至 " + MAX_SYMBOLS + " 个有效的供应商标的 ID");
         }
     }
 
@@ -95,7 +99,8 @@ class ProviderService {
 
     private void refreshFutures(long window) {
         Snapshot coverage = load(COVERAGE);
-        if (coverage == null || coverage.collectedAt().isBefore(clock.instant().minus(1, ChronoUnit.DAYS))) {
+        if (coverage == null || coverage.collectedAt().isBefore(clock.instant().minus(1, ChronoUnit.DAYS))
+                || (!refreshedCoverage && !coverageIncludesConfiguredSymbols(coverage.data()))) {
             update(COVERAGE, () -> {
                 var selected = mapper.createArrayNode();
                 for (var row : coinalyze(COINALYZE.newBuilder().addPathSegment(COVERAGE).build())) {
@@ -108,6 +113,7 @@ class ProviderService {
                 return selected;
             });
             coverage = load(COVERAGE);
+            refreshedCoverage = attempts.containsKey(COVERAGE) && "OK".equals(attempts.get(COVERAGE).status());
         }
         if (coverage == null) return;
         for (String feed : HISTORY) {
@@ -121,8 +127,14 @@ class ProviderService {
         }
     }
 
+    private boolean coverageIncludesConfiguredSymbols(JsonNode coverage) {
+        var available = new java.util.HashSet<String>();
+        coverage.forEach(market -> available.add(market.path("symbol").asText()));
+        return available.containsAll(symbols);
+    }
+
     private List<String> eligibleSymbols(JsonNode coverage, String feed) {
-        return symbols.stream().filter(symbol -> {
+        var eligible = symbols.stream().filter(symbol -> {
             for (var market : coverage) {
                 if (!market.path("symbol").asText().equals(symbol)) continue;
                 return switch (feed) {
@@ -132,7 +144,9 @@ class ProviderService {
                 };
             }
             return false;
-        }).toList();
+        });
+        return (feed.equals(CANDLES) || feed.equals(OPEN_INTEREST)
+                ? eligible : eligible.limit(MAX_AUXILIARY_SYMBOLS)).toList();
     }
 
     private JsonNode history(String feed, List<String> eligible, long end) {

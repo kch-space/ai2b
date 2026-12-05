@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { panelFetch } from '../api/session'
-import { readPreferences } from '../settings/preferences'
 
 const props = defineProps<{ overview?: boolean }>()
 
@@ -45,6 +44,10 @@ const loading = ref(false)
 const active = computed(() => feeds.value.find(feed => feed.id === selected.value))
 const coins = computed(() => (feeds.value.find(feed => feed.id === 'coins')?.snapshot?.data ?? []) as Coin[])
 const markets = computed(() => (feeds.value.find(feed => feed.id === 'future-markets')?.snapshot?.data ?? []) as Market[])
+const coveredAssets = computed(() => [...new Set(markets.value.map(market => market.base_asset))].sort())
+const scanHits = computed(() => signals.value.filter(signal => signal.outcome === 'MATCH').length)
+const scanUnknown = computed(() => signals.value.filter(signal => signal.outcome === 'UNKNOWN').length)
+
 const rows = computed(() => (active.value?.snapshot?.data ?? []) as Series[])
 const formatTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' })
 function time(value?: string | number | null) {
@@ -75,7 +78,7 @@ async function refresh() {
   }
 }
 
-onMounted(() => { void refresh(); timer = setInterval(refresh, props.overview ? readPreferences().refreshSeconds * 1000 : 30000) })
+onMounted(() => { void refresh(); timer = setInterval(refresh, 30_000) })
 onUnmounted(() => { clearInterval(timer); const request = controller; controller = undefined; request?.abort() })
 </script>
 
@@ -121,6 +124,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
   </section>
   <section v-if="overview && futuresConfigured && signals.length" class="panel">
     <div class="panel-heading"><h2>放量与 OI 联动 · Coinalyze</h2><a class="text-link" href="#/signals">查看信号历史 →</a></div>
+    <p class="note">扫描 {{ signals.length }} 个合约 · 命中 {{ scanHits }} 个 · 数据不足 {{ scanUnknown }} 个</p>
     <p class="note">使用闭合 5 分钟数据。成交量达到前 12 根均量的 2 倍，且 USD 名义持仓量变化达到 5% 时命中。</p>
     <div class="provider-table"><table>
       <thead><tr><th>永续合约</th><th>状态</th><th>窗口起点（UTC+8）</th><th>成交量倍数</th><th>OI 变化（%）</th></tr></thead>
@@ -133,10 +137,10 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
   </section>
   <section v-if="!overview && futuresConfigured" class="panel">
     <h2>永续合约采样</h2>
-    <p>采集标的 {{ symbols.join('、') }}</p>
+    <p>扫描标的（{{ symbols.length }} 个合约）{{ symbols.join('、') }}</p>
     <details v-if="markets.length">
-      <summary>BTC、ETH、BTW、ARIA 的覆盖结果（{{ markets.length }} 个市场）</summary>
-      <p v-for="asset in ['BTC', 'ETH', 'BTW', 'ARIA']" :key="asset">{{ asset }} · {{ markets.filter(market => market.base_asset === asset).length }} 个市场</p>
+      <summary>供应商覆盖目录（{{ markets.length }} 个市场）</summary>
+      <p v-for="asset in coveredAssets" :key="asset">{{ asset }} · {{ markets.filter(market => market.base_asset === asset).length }} 个市场</p>
       <p v-for="market in markets" :key="market.symbol">{{ market.symbol }} · {{ market.exchange }} · {{ market.base_asset }}/{{ market.quote_asset }}</p>
     </details>
     <label>历史指标
