@@ -1,9 +1,0 @@
-name: ai2b
-include:
-  - path: backend/compose.services.yaml
-    project_directory: .
-  - path: frontend/compose.services.yaml
-    project_directory: .
-networks:
-  panel:
-    name: ai2b_panel

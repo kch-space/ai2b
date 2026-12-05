@@ -6,35 +6,29 @@ import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class SafeHttpTransport {
-    private final Set<String> allowedHosts;
-    private final boolean allowLocal;
     private final ObjectMapper mapper;
-    public SafeHttpTransport(ObjectMapper mapper, @Value("${integrations.ai-allowed-hosts:api.openai.com}") String hosts,
-            @Value("${integrations.allow-local-ai:false}") boolean allowLocal) {
-        this.mapper = mapper; this.allowLocal = allowLocal;
-        allowedHosts = new HashSet<>();
-        for (String host : hosts.split(",")) if (!host.isBlank()) allowedHosts.add(host.trim().toLowerCase(Locale.ROOT));
+
+    public SafeHttpTransport(ObjectMapper mapper) {
+        this.mapper = mapper;
     }
-    public Set<String> allowedHosts() { return Set.copyOf(allowedHosts); }
-    public boolean allowLocal() { return allowLocal; }
+
     public URI validateAI(String value) {
         try {
             URI uri = URI.create(value);
             String host = uri.getHost();
             if (host == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
                     || value.length() > 500 || value.contains("\\")) throw new IllegalArgumentException();
-            boolean local = localHost(host);
-            if (local) {
-                if (!allowLocal || !Set.of("http", "https").contains(uri.getScheme())) throw new IllegalArgumentException();
-            } else if (!uri.getScheme().equals("https") || (uri.getPort() != -1 && uri.getPort() != 443)
-                    || !allowedHosts.contains(host.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException();
+            if (!"https".equals(uri.getScheme()) && !("http".equals(uri.getScheme()) && localHost(host))) {
+                throw new IllegalArgumentException();
+            }
             return uri;
-        } catch (RuntimeException e) { throw new IntegrationException(400, "模型地址不在服务端允许范围：远程需 HTTPS、443 及主机白名单，本地模型需显式开启"); }
+        } catch (RuntimeException e) {
+            throw new IntegrationException(400, "模型地址需使用 HTTPS，回环地址也可使用 HTTP。URL 中请勿填写凭据、查询参数或片段。");
+        }
     }
     private static boolean localHost(String host) { return Set.of("localhost", "127.0.0.1", "[::1]", "::1").contains(host.toLowerCase(Locale.ROOT)); }
     static boolean publicAddress(InetAddress address) {
@@ -53,7 +47,7 @@ public class SafeHttpTransport {
         if (telegram && (!"api.telegram.org".equals(uri.getHost()) || !"https".equals(uri.getScheme()) || uri.getPort() != -1)) {
             throw new IntegrationException(400, "Telegram 地址无效");
         }
-        boolean local = !telegram && localHost(uri.getHost()) && allowLocal;
+        boolean local = !telegram && localHost(uri.getHost());
         OkHttpClient client = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
                 .retryOnConnectionFailure(false).connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
                 .callTimeout(20, TimeUnit.SECONDS).dns(host -> {
@@ -75,11 +69,11 @@ public class SafeHttpTransport {
                     throw new IntegrationException(status == 429 ? 429 : 502, "外部服务返回 HTTP " + status,
                             status != 429 && status < 500, retry);
                 }
-                if (response.body() == null) throw new IntegrationException(502, "外部服务响应为空");
+                if (response.body() == null) throw new IntegrationException(502, "外部服务响应为空", false, 0);
                 byte[] bytes = response.body().byteStream().readNBytes(131073);
-                if (bytes.length > 131072) throw new IntegrationException(502, "外部服务响应超过安全大小限制");
+                if (bytes.length > 131072) throw new IntegrationException(502, "外部服务响应超过安全大小限制", false, 0);
                 JsonNode result = mapper.readTree(bytes);
-                if (result == null || !result.isObject()) throw new IntegrationException(502, "外部响应不是有效 JSON 对象");
+                if (result == null || !result.isObject()) throw new IntegrationException(502, "外部响应不是有效 JSON 对象", false, 0);
                 return result;
             }
         } catch (IntegrationException e) { throw e; }

@@ -5,7 +5,7 @@ export interface IntegrationConfig {
   kind: 'TELEGRAM' | 'AI'; version: number; enabled: boolean; secretConfigured: boolean; settings: Record<string, string | boolean>
 }
 export interface IntegrationAudit { id: string; kind: string; action: string; outcome: string; detail: string; createdAt: string }
-export interface IntegrationOverview { audit?: IntegrationAudit[]; telegram: IntegrationConfig; ai: IntegrationConfig; aiAllowedHosts: string[]; allowLocalAI: boolean }
+export interface IntegrationOverview { audit?: IntegrationAudit[]; telegram: IntegrationConfig; ai: IntegrationConfig }
 export interface TelegramChat { chatId: string; type: 'private' | 'group' | 'supergroup'; title: string; username: string; lastMessageAt: string }
 export interface IntegrationResult { success: boolean; message: string; reply?: string; messageId?: string; botUsername?: string; modelAvailable?: boolean; chats?: TelegramChat[] }
 async function request(path: string, signal: AbortSignal, method = 'GET', body?: unknown): Promise<unknown> {
@@ -24,8 +24,7 @@ function config(v: unknown): v is IntegrationConfig {
 }
 export async function getIntegrations(signal: AbortSignal): Promise<IntegrationOverview> {
   const data = await request('', signal)
-  if (!object(data) || !config(data.telegram) || !config(data.ai) || !Array.isArray(data.aiAllowedHosts)
-    || !data.aiAllowedHosts.every(x => typeof x === 'string') || typeof data.allowLocalAI !== 'boolean') throw new Error('集成配置响应格式不正确')
+  if (!object(data) || !config(data.telegram) || !config(data.ai)) throw new Error('集成配置响应格式不正确')
   return data as unknown as IntegrationOverview
 }
 export async function saveIntegration(kind: IntegrationKind, update: { version: number; enabled: boolean; settings: Record<string, string | boolean>; secret?: string; clearSecret: boolean }, signal: AbortSignal): Promise<IntegrationConfig> {

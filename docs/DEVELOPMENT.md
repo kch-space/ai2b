@@ -1,6 +1,6 @@
 # 本地开发与验证
 
-更新日期：2026-11-28。当前开发环境为 macOS / zsh，数据库初始化脚本使用 Bash。
+更新日期：2026-11-28。当前开发环境为 macOS / zsh。
 
 ## 当前范围与开发进度
 
@@ -8,7 +8,7 @@
 
 | 模块 | 已交付代码 | 尚待完成/验证 |
 | --- | --- | --- |
-| 工程/数据库 | Spring Boot、Vue/TS、MySQL、Flyway V1–V5、健康检查 | 真实 MySQL V4/V5、新环境恢复、完整认证/生产部署 |
+| 工程/数据库 | Spring Boot、Vue/TS、MySQL、手动初始化、健康检查 | 真实 MySQL V4/V5、新环境恢复、完整认证/生产部署 |
 | 市场数据 | 合约元数据；BTC/ETH 1m K 线、OI/费率/多空比、补录/缺口恢复 | 其他币种、ticker/WS；上游 451 与长期稳定性 |
 | 规则/事件 | 固定 v1 5m 急涨急跌、去重/升级/恢复、history/outbox | 规则编辑/切换、RVOL/OI 等规则、自选 |
 | Telegram | 加密配置、`/start` 获取 Chat ID、身份/消息测试、新事件真实队列、429/未知结果处理 | 用户明确确认后的真实送达；Bot 查询、人工重试界面 |
@@ -46,48 +46,22 @@ npm --version
 
 ## 数据库配置与首次初始化
 
-本机已配置 `backend/src/main/resources/application-dev.yml`，开发启动无需额外设置 DB_* 或币安密钥环境变量；Telegram/AI 按 [集成说明](INTEGRATIONS.md) 单独配置，生产 profile 必须提供 AI2B_MASTER_KEY。新环境在仓库根目录执行一次：
+新环境在仓库根目录复制开发配置样例。已有开发配置可继续使用。
 
 ```bash
-cp backend/src/main/resources/application-dev.yml.example backend/src/main/resources/application-dev.yml
+cp -n backend/src/main/resources/application-dev.yml.example backend/src/main/resources/application-dev.yml
 chmod 600 backend/src/main/resources/application-dev.yml
 ```
 
-用编辑器在 YAML 中填写实际值：
+在开发 YAML 中填写实际 MySQL JDBC URL、用户名和密码。IDE 或 Maven 启动默认使用 `dev` profile。开发 YAML 由 Git 忽略，构建时排除。直接运行生产 JAR 时使用 `prod` profile，并由进程环境提供 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USERNAME` 和 `DB_PASSWORD` 等设置。Docker Compose 的配置见 [部署说明](DOCKER.md)。
 
-```yaml
-spring:
-  datasource:
-    url: 'jdbc:mysql://127.0.0.1:3306/crypto_intelligence?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&preserveInstants=true&rewriteBatchedStatements=true&characterEncoding=UTF-8&connectTimeout=5000&socketTimeout=10000'
-    username: 'your_development_user'
-    password: 'your_development_password'
-market:
-  binance:
-    rest-base-url: 'https://fapi.binance.com'
-    api-key: 'your_api_key'
-  instruments:
-    sync-enabled: true
-  klines:
-    enabled: true
-  metrics:
-    enabled: true
+首次开发启动前，在仓库根目录用 MySQL 管理账号执行一次汇总 SQL。
+
+```sh
+mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 ```
 
-不要复制示例覆盖本机已有配置。YAML 字符串使用单引号；值内的单引号写成两个单引号。真实 dev 配置已被 Git 忽略，权限为 `0600`。IDE 和 Maven 开发运行可读取本地 YAML。所有打包产物均排除 dev 文件。
-
-`src/main/resources/application.yml` 保存公共配置，设置 `spring.profiles.default: dev`。`application-dev.yml` 保存本地数据库与币安真实值，`application-prod.yml` 保存生产环境配置占位符；测试使用 `src/test/resources/application-test.yml`。IDE 直接运行主类或通过 Maven 启动即可读取 dev，无需设置工作目录或环境变量。初始化工具读取相同的 dev 文件，不加载 `.env.local`。
-
-两个大户多空比接口使用 `market.binance.api-key`；合约信息、K 线与其他指标不发送密钥。`api-secret` 预留给未来账户签名功能，当前业务不用。当前配置已通过独立只读账户调用验证，但产品中的账户签名请求、余额与个人持仓功能尚未实现。真实值只保存在本机后端配置，不要放入前端 `VITE_*`、日志或版本库。
-
-已有库先备份，再正常启动；应用 Flyway 加载 `classpath:db/migration,classpath:db/vendor/{vendor},classpath:db/application`，自动应用新增迁移。对于尚不存在的开发库，审阅迁移 SQL 后执行：
-
-```bash
-./backend/tools/initialize-database.sh
-```
-
-初始化工具检查 MySQL 版本，按需创建 YAML 连接 URL 指定的数据库，应用并校验公共 `db/migration` 下的 V1–V4，输出迁移结果、TLS 状态和会话时区。该工具当前不扫描 vendor 目录；V5 由后续应用启动加载，不能将初始化工具成功视为 V5 已升级。初始化账号需要建库/建表权限；日常运行可使用目标库范围内的账号。该工具支持重复执行，不会清库；非空且没有 Flyway 历史的库不会自动接管。失败后先检查历史，不做自动清理。
-
-连接强制 TLS（`sslMode=REQUIRED`）、会话时区 UTC。当前没有配置 CA 与服务端身份验证；此配置是开发配置。Flyway 禁用 clean 和自动 baseline，已执行的迁移保持原样，后续结构变更新增迁移。V1 为标的 / 检查点，V2 为闭合 K 线，V3 为市场指标 / 指标同步状态，V4 为固定价格规则 / 事件 / outbox，vendor V5 为加密集成配置 / Telegram 队列扩展 / AI 报告。本地连接地址、账号、密码由 dev YAML 显式配置。
+开发 JDBC URL 指向 `ai2b`，应用账号需要该库的读写权限。连接默认要求 TLS，会话时区为 UTC。
 
 ## 启动与停止
 
@@ -124,7 +98,7 @@ mvn spring-boot:run
 java -jar target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:./src/main/resources/application-dev.yml
 ```
 
-Windows PowerShell 同样在 `backend` 目录执行 `mvn spring-boot:run`，读取相同的 YAML；新库初始化执行 `backend/tools/Initialize-Database.ps1`，无需 DB_* 环境变量。Mac 数据库初始化脚本不依赖 PowerShell。
+Windows PowerShell 同样在 `backend` 目录执行 `mvn spring-boot:run`，读取相同的 YAML。
 
 ## 合约同步与列表
 

@@ -33,7 +33,6 @@ class IntegrationTest {
     private final String token="123456789:abcdefghijklmnopqrstuvw";
     private Map<String,Object> tg(String chat) {return Map.of("chatId",chat,"minimumSeverity","P1","includeEvidence",true);}
     private Map<String,Object> ai() {return Map.of("baseUrl","https://api.openai.com/v1","model","test-model","temperature","0.2","maxTokens","1024");}
-    @BeforeEach void defaults(){when(http.allowedHosts()).thenReturn(Set.of("api.openai.com"));}
     @Test void encryptedSecretsAreNeverReturnedAndBlankPreservesExplicitDeleteClears() throws Exception {
         var saved=configs.save("TELEGRAM",new IntegrationService.Update(0,false,tg("-1001"),token,false));
         assertThat(saved.toString()).doesNotContain(token);

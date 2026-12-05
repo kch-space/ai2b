@@ -1,6 +1,6 @@
 # Docker Compose 部署
 
-Compose 启动前端和后端两个服务。前端由 [frontend/Dockerfile](../frontend/Dockerfile) 独立构建，Nginx 提供静态页面并转发 `/api/`。后端由 [backend/Dockerfile](../backend/Dockerfile) 独立打包 Spring Boot。后端直接连接已有 MySQL。默认只有前端发布到宿主机的 `http://127.0.0.1:8081/`。
+前端和后端分别从各自目录使用 Docker Compose 部署。前端由 [frontend/Dockerfile](../frontend/Dockerfile) 独立构建，Nginx 提供静态页面并转发 `/api/`。后端由 [backend/Dockerfile](../backend/Dockerfile) 独立打包 Spring Boot。后端直接连接已有 MySQL。默认只有前端发布到宿主机的 `http://127.0.0.1:8081/`。
 
 ## 首次启动
 
@@ -18,26 +18,27 @@ docker run --rm -it ai2b-backend --hash-password
 配置根目录 `.env`：
 
 - `AI2B_MASTER_KEY` 用 `openssl rand -base64 32` 生成。已有集成凭据需要继续使用其原主密钥。
-- `AI2B_DB_HOST` 默认 `host.docker.internal`（Docker Desktop 指向宿主机），`AI2B_DB_PORT` 默认 `3306`，`AI2B_DB_NAME` 默认 `crypto_intelligence`。远程库或 Linux Docker Engine 可填写容器能访问的主机名或 IP。
-- `AI2B_DB_USERNAME` 和 `AI2B_DB_PASSWORD` 填写已有项目库的账号。确保 MySQL 监听容器可达的地址、数据库账号允许该来源，并具备项目库的读写和 Flyway 迁移权限。连接默认要求 TLS。
+- `AI2B_DB_HOST` 默认 `host.docker.internal`（Docker Desktop 指向宿主机），`AI2B_DB_PORT` 默认 `3306`，`AI2B_DB_NAME` 默认 `ai2b`。远程库或 Linux Docker Engine 可填写容器能访问的主机名或 IP。
+- `AI2B_DB_USERNAME` 和 `AI2B_DB_PASSWORD` 填写已有项目库的账号。确保 MySQL 监听容器可达的地址、数据库账号允许该来源，并具备项目库的读写权限。连接默认要求 TLS。
 - `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` 可复用原运行配置。密码和密钥只填本机文件。
-
-```sh
-docker compose up -d --build --wait
-docker compose ps
-```
-
-打开 `http://127.0.0.1:8081/` 并登录。如果修改 `AI2B_PANEL_PORT`，用相同端口访问。前端和 API 由同一入口提供。
 
 ## 数据与升级
 
-- 后端启动时由 Flyway 更新配置指向的现有数据库。切换数据库前先确认目标库名和迁移历史。
-- `docker compose down` 停止前后端，宿主机 MySQL 继续运行。
+首版部署前，在仓库根目录用 MySQL 管理账号执行一次汇总 SQL。脚本创建并选中 `ai2b`，然后建表、创建索引并写入默认集成配置。部署账号只需访问已初始化的库。
+
+```sh
+mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
+```
+
+请确认 `AI2B_DB_NAME=ai2b`。后端启动和重启只连接已初始化的数据库。
+
+- 如果需要沿用预发布库的数据，先保留原库和备份，另行安排数据迁移。
+- 依次在 `frontend/` 和 `backend/` 执行 `docker compose down`，宿主机 MySQL 继续运行。
 - 配置已有数据库时保留匹配的集成加密主密钥。Compose 默认仅绑定宿主机回环地址。
 
 ## 从各自目录独立部署
 
-两种启动方式共用仓库根目录的 `.env`。需要 Docker Compose 2.20.3 或更新版本。先启动后端，它会连接已有 MySQL 并创建共享网络。
+前端和后端共用仓库根目录的 `.env`。需要 Docker Compose 2.20.3 或更新版本。先启动后端，它会连接已有 MySQL 并创建共享网络。
 
 ```sh
 cd backend
@@ -53,4 +54,4 @@ docker compose build
 docker compose up -d --wait
 ```
 
-前端项目加入后端创建的共享网络，默认入口仍为 `http://127.0.0.1:8081/`。改动一端时，只需在对应目录重建并启动。关停时先停止前端，再停止后端。统一启动与分开启动共用后端和 .env 配置的数据库，选择一种前端启动方式，避免两个前端同时占用端口。
+前端项目加入后端创建的共享网络，默认入口仍为 `http://127.0.0.1:8081/`。改动一端时，只需在对应目录重建并启动。关停时先停止前端，再停止后端。修改 `AI2B_PANEL_PORT` 时，请重新创建前后端容器并使用新端口访问。

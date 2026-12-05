@@ -28,23 +28,31 @@ class IntegrationSecurityTest {
         assertThatThrownBy(()->new SecretVault("",path.toString()).encrypt("AI","secret")).isInstanceOf(IntegrationException.class);
         assertThatThrownBy(()->new SecretVault("invalid",path.toString()).encrypt("AI","secret")).isInstanceOf(IntegrationException.class);
     }
-    @Test void modelTargetsAreAllowlistedAndPrivateDNSAddressesDenied() throws Exception {
-        var http=new SafeHttpTransport(new ObjectMapper(),"api.openai.com",false);
-        for(String url:new String[]{"https://evil.example/v1","http://api.openai.com/v1","https://api.openai.com:8443/v1","https://user:secret@api.openai.com/v1","https://api.openai.com/v1?key=secret","http://127.0.0.1:11434/v1","https://169.254.169.254/"}) {
+    @Test void acceptsCustomModelHostsAndRejectsPrivateDnsAddresses() throws Exception {
+        var http=new SafeHttpTransport(new ObjectMapper());
+        for(String url:new String[]{"http://api.openai.com/v1","https://user:secret@api.openai.com/v1","https://api.openai.com/v1?key=secret"}) {
             assertThatThrownBy(()->http.validateAI(url)).isInstanceOf(IntegrationException.class);
         }
-        assertThat(http.validateAI("https://api.openai.com/v1").getHost()).isEqualTo("api.openai.com");
+        assertThat(http.validateAI("https://model.example:8443/v1").getHost()).isEqualTo("model.example");
+        assertThat(http.validateAI("http://127.0.0.1:11434/v1").getPort()).isEqualTo(11434);
         for(String address:new String[]{"127.0.0.1","10.0.0.1","172.16.0.1","192.168.0.1","169.254.169.254","100.64.0.1","::1","fc00::1"})assertThat(SafeHttpTransport.publicAddress(InetAddress.getByName(address))).isFalse();
         assertThat(SafeHttpTransport.publicAddress(InetAddress.getByName("8.8.8.8"))).isTrue();
     }
-    @Test void localModelIsOptInAndRedirectsAreNeverFollowed() throws Exception {
-        var http=new SafeHttpTransport(new ObjectMapper(),"",true);
+    @Test void localModelWorksWithoutConfigurationAndRedirectsAreNeverFollowed() throws Exception {
+        var http=new SafeHttpTransport(new ObjectMapper());
         var server=com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         java.util.concurrent.atomic.AtomicInteger targetHits=new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/v1/models",e->{e.getResponseHeaders().set("Location","/private");e.sendResponseHeaders(302,-1);e.close();});
+        server.createContext("/v1/health", e -> {
+            byte[] body = "{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            e.sendResponseHeaders(200, body.length);
+            try (var output = e.getResponseBody()) { output.write(body); }
+        });
         server.createContext("/private",e->{targetHits.incrementAndGet();e.sendResponseHeaders(200,0);e.close();});server.start();
         try {
-            String url="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/models";
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertThat(http.request(baseUrl + "/v1/health", "GET", "test-key", null, false).path("ok").asBoolean()).isTrue();
+            String url = baseUrl + "/v1/models";
             assertThatThrownBy(()->http.request(url,"GET","test-key",null,false)).isInstanceOf(IntegrationException.class);
             assertThat(targetHits).hasValue(0);
         } finally {server.stop(0);}

@@ -1,9 +1,12 @@
 package com.ai2b.crypto.provider;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.ai2b.crypto.integration.IntegrationService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,47 +15,92 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 class SignalHistory {
-    record Entry(ProviderSignal signal, Instant evaluatedAt) {}
+    record Delivery(String status, int attempts, Instant updatedAt, String messageId, String detail) {}
+    record Entry(ProviderSignal signal, Instant evaluatedAt, Delivery delivery) {}
     record Page(List<Entry> items, long total, List<String> symbols) {}
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final IntegrationService integrations;
 
-    SignalHistory(JdbcTemplate jdbc, ObjectMapper mapper) {
+    SignalHistory(JdbcTemplate jdbc, ObjectMapper mapper, IntegrationService integrations) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.integrations = integrations;
     }
 
     @Transactional
     public void record(List<ProviderSignal> signals, Instant evaluatedAt) {
+        if (signals.isEmpty()) return;
+        String ingestId = UUID.randomUUID().toString();
+        long now = evaluatedAt.getEpochSecond();
+        boolean hasFreshMatch = signals.stream().anyMatch(signal -> freshMatch(signal, evaluatedAt));
+        var config = hasFreshMatch ? integrations.lockTelegramConfig() : null;
         var rows = signals.stream().map(signal -> new Object[] {signal.symbol(), signal.ruleVersion(),
-                signal.windowStart().getEpochSecond(), signal.outcome(), evaluatedAt.getEpochSecond(), encode(signal)}).toList();
+                signal.windowStart().getEpochSecond(), signal.outcome(), now, encode(signal), ingestId}).toList();
         jdbc.batchUpdate("""
-                INSERT INTO market_signal_history (symbol, rule_version, window_epoch, outcome, evaluated_epoch, result_json)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO market_signal_history (symbol, rule_version, window_epoch, outcome, evaluated_epoch, result_json, ingest_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE evaluated_epoch = market_signal_history.evaluated_epoch
                 """, rows);
+        if (config == null || !config.enabled() || config.ciphertext() == null
+                || !"P1".equals(config.settings().get("minimumSeverity"))) return;
+        for (ProviderSignal signal : signals) {
+            if (!freshMatch(signal, evaluatedAt)) continue;
+            jdbc.update("""
+                    INSERT INTO signal_telegram_outbox (symbol, rule_version, window_epoch, config_version,
+                        message_text, status, next_attempt_epoch, updated_epoch)
+                    SELECT symbol, rule_version, window_epoch, ?, ?, 'PENDING', ?, ?
+                    FROM market_signal_history
+                    WHERE symbol=? AND rule_version=? AND window_epoch=? AND ingest_id=?
+                    """, config.version(), telegramMessage(signal, config), now, now, signal.symbol(),
+                    signal.ruleVersion(), signal.windowStart().getEpochSecond(), ingestId);
+        }
+    }
+
+    private boolean freshMatch(ProviderSignal signal, Instant evaluatedAt) {
+        return signal.outcome().equals("MATCH")
+                && signal.windowStart().getEpochSecond() == ProviderSignal.latestClosedWindow(evaluatedAt);
+    }
+
+    private String telegramMessage(ProviderSignal signal, IntegrationService.Config config) {
+        String message = "ai2b · P1 放量与 OI 异动\n" + signal.symbol()
+                + " · 规则 v" + signal.ruleVersion() + "\n窗口起点（UTC）" + signal.windowStart();
+        if (!Boolean.TRUE.equals(config.settings().get("includeEvidence"))) return message;
+        return message + "\n成交量倍数 " + signal.relativeVolume() + "×\nOI 变化 "
+                + new BigDecimal(signal.oiChangeRatio()).movePointRight(2).stripTrailingZeros().toPlainString() + "%";
     }
 
     @Transactional(readOnly = true)
     public Page page(String symbol, String outcome, Instant from, Instant to, int page, int size) {
-        String where = " WHERE window_epoch >= ? AND window_epoch < ?";
+        String where = " WHERE s.window_epoch >= ? AND s.window_epoch < ?";
         var args = new ArrayList<Object>(List.of(from.getEpochSecond(), to.getEpochSecond()));
         if (!symbol.isEmpty()) {
-            where += " AND symbol = ?";
+            where += " AND s.symbol = ?";
             args.add(symbol);
         }
         if (!outcome.isEmpty()) {
-            where += " AND outcome = ?";
+            where += " AND s.outcome = ?";
             args.add(outcome);
         }
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM market_signal_history" + where, Long.class, args.toArray());
+        long total = jdbc.queryForObject("SELECT COUNT(*) FROM market_signal_history s" + where, Long.class, args.toArray());
         args.add(size);
         args.add((page - 1) * size);
-        var items = jdbc.query("SELECT result_json, evaluated_epoch FROM market_signal_history" + where
-                + " ORDER BY window_epoch DESC, symbol, rule_version DESC LIMIT ? OFFSET ?", (row, index) ->
-                new Entry(decode(row.getString("result_json")), Instant.ofEpochSecond(row.getLong("evaluated_epoch"))),
-                args.toArray());
+        var items = jdbc.query("""
+                SELECT s.result_json, s.evaluated_epoch, d.status, d.attempts, d.updated_epoch,
+                    d.provider_message_id, d.detail
+                FROM market_signal_history s
+                LEFT JOIN signal_telegram_outbox d ON s.symbol=d.symbol
+                    AND s.rule_version=d.rule_version AND s.window_epoch=d.window_epoch
+                """ + where + " ORDER BY s.window_epoch DESC, s.symbol, s.rule_version DESC LIMIT ? OFFSET ?",
+                (row, index) -> {
+                    String status = row.getString("status");
+                    Delivery delivery = status == null ? null : new Delivery(status, row.getInt("attempts"),
+                            Instant.ofEpochSecond(row.getLong("updated_epoch")), row.getString("provider_message_id"),
+                            row.getString("detail"));
+                    return new Entry(decode(row.getString("result_json")),
+                            Instant.ofEpochSecond(row.getLong("evaluated_epoch")), delivery);
+                }, args.toArray());
         var symbols = jdbc.queryForList("SELECT DISTINCT symbol FROM market_signal_history ORDER BY symbol", String.class);
         return new Page(items, total, symbols);
     }

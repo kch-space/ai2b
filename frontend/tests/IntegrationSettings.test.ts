@@ -25,7 +25,7 @@ describe('server-backed integration settings', () => {
     await wrapper.get('[aria-label="启用真实 Telegram 预警"]').setValue(true)
     await wrapper.get('form').trigger('submit')
     expect(saveIntegration).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="dialog"]').text()).toContain('后续新事件会发往 Chat ID -1001')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('后续符合通知级别的实时命中会发往 Chat ID -1001')
     await wrapper.findAll('button').find(b => b.text() === '确认保存')!.trigger('click'); await flushPromises()
     expect(saveIntegration).toHaveBeenCalledWith('telegram', expect.objectContaining({ version: 1, enabled: true, secret: '123456789:abcdefghijklmnopqrstuvw' }), expect.any(AbortSignal))
     expect((wrapper.get('#telegram-token').element as HTMLInputElement).value).toBe('')

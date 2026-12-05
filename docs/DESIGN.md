@@ -38,7 +38,7 @@
 
 采用 **模块化单体 + 独立前端 + MySQL**。首期不引入微服务、消息队列或 Kubernetes，以降低单用户部署和排障成本。
 
-下表是选型建议，不是当前依赖清单。实际使用 Java 21 / Spring Boot 3.5.16、Spring MVC、JdbcTemplate 与 Flyway；行情请求为 Java HttpClient，Telegram/AI 为受地址和 DNS 策略限制的 OkHttp。前端为 Vue 3 / TypeScript / Vite 与原生 SVG。完整认证、MyBatis-Plus、Pinia、Ant Design Vue、ECharts、Redis 与 WebSocket 尚未接入。
+下表是选型建议，不是当前依赖清单。实际使用 Java 21 / Spring Boot 3.5.16、Spring MVC 与 JdbcTemplate，数据库由部署 SQL 初始化；行情请求为 Java HttpClient，Telegram/AI 为受地址和 DNS 策略限制的 OkHttp。前端为 Vue 3 / TypeScript / Vite 与原生 SVG。完整认证、MyBatis-Plus、Pinia、Ant Design Vue、ECharts、Redis 与 WebSocket 尚未接入。
 
 | 层次 | 建议技术 | 设计理由 |
 | --- | --- | --- |
@@ -261,7 +261,7 @@ API 前缀统一 `/api/v1`，响应含 requestId；错误使用明确 HTTP 状�
 
 ### P0 验收清单
 
-- [ ] 从干净环境构建、启动并完成 Flyway 迁移；README 启动步骤与实际代码一致。
+- [ ] 从干净环境执行首版 SQL，再构建并启动；README 启动步骤与实际代码一致。
 - [ ] 新增/下架标的、重复/乱序/迟到消息、断线重连与历史缺口补偿正确。
 - [ ] 价格、RVOL、OI、资金费率的精度、单位、窗口边界与 UNKNOWN 行为单测通过。
 - [ ] 模拟价格急跌验证 P0、并发去重、冷却、升级、恢复、新事件及规则版本追溯。

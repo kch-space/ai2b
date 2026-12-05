@@ -1,6 +1,6 @@
 # Telegram 与 AI 服务端集成
 
-> V7 后，Telegram 和 AI 配置及手动连接测试继续可用。旧事件分析、自动发送队列和相关历史接口已移除，下面相关流程为历史参考。
+> V7 后，Telegram 和 AI 配置及手动连接测试继续可用。旧 Binance 事件接口已移除。V9 的 Coinalyze 自动通知配置见 [第三方数据源](PROVIDERS.md#实时命中的-telegram-通知)，本文旧事件相关流程为历史参考。
 
 [返回项目介绍](../README.md)
 
@@ -16,7 +16,7 @@
 
 ## 使用顺序
 
-1. 已有开发库先备份，正常启动后端与前端，由应用 Flyway 加载公共与 vendor 迁移并应用 V5（不重建数据库、不改旧迁移、不清理行情）。初始化工具当前只运行公共 V1–V4，不能替代应用启动后的 V5 升级，见 [开发说明](DEVELOPMENT.md)。
+1. 首次部署前，执行 [数据库初始化 SQL](../backend/sql/init.sql)，再启动后端与前端。
 2. `/#/settings/telegram` 先填 Bot Token，Chat ID 可留空，保持预警关闭，点击“保存 Token，继续配置”并确认。已有 Chat ID 也可手动填写。
 3. 点击“连接机器人”，确认 getMe 外部请求；成功后打开显示的 `@机器人` 链接，在 Telegram 中发送 `/start`（群组发送 `/start@机器人用户名`）。随后点击“从 /start 获取 Chat ID”，确认联网、核对会话并点击“使用此 Chat ID”，再确认保存服务端配置。获取不会自动绑定、发送消息或启用预警。
 4. 点击“发送测试消息”，确认接收 Chat ID；Telegram 返回 message_id 才显示发送确认，**不等于接收人已阅读**。
@@ -37,7 +37,7 @@
 
 ## Telegram 通知状态
 
-Telegram 未启用时通知渠道为 `NONE`。当前 worker 处理既有 Telegram 队列，Coinalyze 影子信号尚未入库或发送。旧 MOCK 记录保留作历史查询，待处理的旧模拟任务停止执行。
+Telegram 默认关闭。当前 P1 规则命中可在设置中启用自动通知。旧 MOCK 记录保留作历史查询，待处理的旧模拟任务停止执行。
 
 连接验证与测试消息每次均需确认。测试成功不会自动启用预警，也不会回播旧事件。
 
@@ -57,18 +57,15 @@ Telegram 未启用时通知渠道为 `NONE`。当前 worker 处理既有 Telegra
 
 ## AI 外部地址与 SSRF 防护
 
-- 默认 `AI2B_AI_ALLOWED_HOSTS=api.openai.com`，增加其他服务商需后端环境变量逗号分隔的精确 hostname 白名单；前端无法修改白名单。
-- 远程仅 HTTPS 与默认/443 端口，不允许 URL 用户名、密码、查询参数或片段。
-- 默认禁用本地模型，显式 `AI2B_ALLOW_LOCAL_AI=true` 后才允许 localhost / 127.0.0.1 / ::1 的 HTTP/HTTPS 本地端口。开启即授权后端访问本机模型服务，勿在不可信共享环境使用。
-- 外部 DNS 在实际建立连接时检查并由 HTTP 客户端使用同一解析结果；不允许私网、链路本地、回环、组播等地址。显式本地模型必须解析为回环地址。
+- 可以在面板中填写任意公网 AI 服务的 HTTPS Base URL，支持自定义端口。URL 不允许包含用户名、密码、查询参数或片段。
+- 后端所在环境的 `localhost`、`127.0.0.1` 和 `::1` 支持 HTTP 和 HTTPS。本地名称必须解析为回环地址。
+- 公网域名在建立连接时解析并检查，后端拒绝指向私网、链路本地和组播地址的连接。
 - Telegram 固定 `https://api.telegram.org`，不允许自定义转发地址。
 - 禁用重定向、系统代理和连接自动重试；连接超时 5s、总调用 20s、响应最大 128KiB；AI 文本最长 16000 字符。
 
-当前地址策略不支持任意公网端口、内网域名、系统 HTTP 代理或复杂多提供方配置，这是安全边界而非“连接失败就绕过”。
-
 ## 通知可靠性
 
-- Telegram worker 只领取既有 TELEGRAM 队列。旧 Binance 规则已停用，Coinalyze 影子信号尚未接入通知。
+- Telegram worker 领取 V9 创建的实时信号队列。发送状态见信号历史。
 - 事件/history/Telegram outbox 同事务；Telegram 使用发送时的配置版本及固定 Chat ID，不将旧任务改发新接收人。
 - 任何 Telegram 配置保存都会取消 PENDING / PROCESSING 旧版本任务；已开始的外部请求不能保证撤回，其完成结果另有尝试审计。
 - Telegram 状态 `PENDING → PROCESSING → SENT`；429 明确拒绝可按服务商等待时间/指数退避重试（最多 5 次）。
@@ -80,7 +77,7 @@ Telegram 未启用时通知渠道为 `NONE`。当前 worker 处理既有 Telegra
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/v1/integrations` | 脱敏 Telegram/AI 配置、允许主机、本地模型策略、最近审计 |
+| `GET /api/v1/integrations` | 脱敏 Telegram/AI 配置及最近审计 |
 | `PUT /api/v1/integrations/{telegram|ai}` | `{version, enabled, settings, secret?, clearSecret}`；secret 空/省略保留，clearSecret 删除 |
 | `POST /api/v1/integrations/telegram/test/connect` | `{confirmed:true, version}`；getMe |
 | `POST /api/v1/integrations/telegram/test/chats` | `{confirmed:true, version}`；getMe + 单次 getUpdates；返回 botUsername、chats（chatId/type/title/username/lastMessageAt），不自动保存 |

@@ -40,7 +40,7 @@ onUnmounted(() => { window.removeEventListener('hashchange', updateRoute) })
         </form>
         <IntegrationSettings v-else-if="active === 'telegram' || active === 'ai'" :key="active" :kind="active" />
         <section v-else class="panel settings-card"><div class="section-heading"><div><h2>系统与规则</h2><p class="note">当前代码默认值与运行边界，不是实时后端配置查询。</p></div><span class="quality-pill">只读说明</span></div>
-          <div class="settings-system-grid"><article><span class="stat-label">市场数据</span><strong>CoinGecko / Coinalyze</strong><p>现货行情与永续合约每 5 分钟采集。<a href="#/providers">查看数据源状态</a></p></article><article><span class="stat-label">事件通知</span><strong>Telegram</strong><p>可配置并发送手动测试消息。<a href="#/settings/telegram">配置通知</a></p></article><article><span class="stat-label">访问与密钥</span><strong>仅监听 127.0.0.1</strong><p>认证尚未实现，不直接开放公网。集成写接口仅允许本机操作。</p></article></div>
+          <div class="settings-system-grid"><article><span class="stat-label">市场数据</span><strong>CoinGecko / Coinalyze</strong><p>现货行情与永续合约每 5 分钟采集。<a href="#/providers">查看数据源状态</a></p></article><article><span class="stat-label">事件通知</span><strong>Telegram</strong><p>支持实时信号通知与手动测试。<a href="#/settings/telegram">配置通知</a></p></article><article><span class="stat-label">访问与密钥</span><strong>仅监听 127.0.0.1</strong><p>面板需要管理员登录。集成写接口仅接受受信任面板操作。</p></article></div>
           <div class="integration-notice"><strong>后端配置在哪里？</strong><p>采集与预警开关由后端 application.yml / 运行环境控制。本页暂不支持规则编辑、运行开关；集成密钥可在相应分区安全保存。</p></div>
         </section>
         <p v-if="notice" class="settings-feedback success" role="status">{{ notice }}</p>

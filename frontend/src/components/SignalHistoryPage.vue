@@ -7,7 +7,8 @@ type Signal = {
   relativeVolume: string | null; oiChangeRatio: string | null; ruleVersion: number; reason: string
   evidence: { volume: string; baselineVolumes: string[]; previousOiUsd: string; latestOiUsd: string } | null
 }
-type Entry = { signal: Signal; evaluatedAt: string | null }
+type Delivery = { status: string; attempts: number; updatedAt: string; messageId: string | null; detail: string | null }
+type Entry = { signal: Signal; evaluatedAt: string | null; delivery: Delivery | null }
 type HistoryPage = { items: Entry[]; total: number; symbols: string[] }
 const mode = ref<'history' | 'replay'>('history')
 const symbol = ref('')
@@ -19,6 +20,15 @@ const replay = ref<Signal[]>([])
 const loading = ref(false)
 const error = ref('')
 const statuses = { MATCH: '命中', NO_MATCH: '未命中', UNKNOWN: '未知' }
+const deliveryLabels: Record<string, string> = {
+  PENDING: '待发送', SENDING: '发送中', SENT: 'Telegram 已接受',
+  FAILED: '发送失败', UNKNOWN: '结果未知 · 待核对', CANCELLED: '已取消',
+}
+const deliveryDetails: Record<string, string> = {
+  RATE_LIMITED: 'Telegram 限流，等待重试', RETRY_LIMIT: '限流重试次数已用完',
+  CONFIG_CHANGED: '通知配置已变更', REJECTED: 'Telegram 拒绝请求',
+  DELIVERY_UNKNOWN: '未收到确定的发送结果', LEASE_EXPIRED: '发送过程中断，结果未知',
+}
 const reasons: Record<string, string> = {
   COMPLETE: '样本完整', MISSING_VOLUME_BASELINE: '缺少连续成交量基线',
   MISSING_ALIGNED_SAMPLE: '缺少当前 K 线或对齐的持仓量', INVALID_BASELINE: '基线无有效成交量或持仓量',
@@ -36,7 +46,7 @@ const replaySummary = computed(() => ({
 const replayRows = computed(() => replayBySymbol.value.filter(item => !outcome.value || item.outcome === outcome.value))
 const total = computed(() => mode.value === 'history' ? history.value.total : replayRows.value.length)
 const entries = computed<Entry[]>(() => mode.value === 'history' ? history.value.items
-  : replayRows.value.slice((page.value - 1) * 30, page.value * 30).map(signal => ({ signal, evaluatedAt: null })))
+  : replayRows.value.slice((page.value - 1) * 30, page.value * 30).map(signal => ({ signal, evaluatedAt: null, delivery: null })))
 const pages = computed(() => Math.max(1, Math.ceil(total.value / 30)))
 let request: AbortController | undefined
 
@@ -95,7 +105,7 @@ onUnmounted(() => {
 
 <template>
   <div class="page-heading">
-    <div><h1>放量与 OI 信号</h1><p class="page-description">Coinalyze · 闭合 5 分钟窗口 · 观察模式</p></div>
+    <div><h1>放量与 OI 信号</h1><p class="page-description">Coinalyze · 闭合 5 分钟窗口</p></div>
     <button :disabled="loading" @click="load">{{ mode === 'history' ? '刷新记录' : '重新回放' }}</button>
   </div>
   <section class="panel signal-panel">
@@ -116,15 +126,24 @@ onUnmounted(() => {
       <p v-if="!entries.length" class="note">当前筛选范围内暂无信号记录。</p>
       <div v-else class="signal-table">
         <table>
-          <thead><tr><th>窗口起点（UTC+8）</th><th>合约</th><th>规则</th><th>判定</th><th>成交量倍数</th><th>OI 变化（%）</th><th>证据</th></tr></thead>
-          <tbody><tr v-for="{ signal, evaluatedAt } in entries" :key="`${signal.symbol}:${signal.ruleVersion}:${signal.windowStart}`">
+          <thead><tr><th>窗口起点（UTC+8）</th><th>合约</th><th>规则</th><th>判定</th><th>成交量倍数</th><th>OI 变化（%）</th><th v-if="mode === 'history'">Telegram</th><th>证据</th></tr></thead>
+          <tbody><tr v-for="{ signal, evaluatedAt, delivery } in entries" :key="`${signal.symbol}:${signal.ruleVersion}:${signal.windowStart}`">
             <td>{{ time(signal.windowStart) }}</td><td>{{ signal.symbol }}</td><td>v{{ signal.ruleVersion }}</td>
             <td :class="{ success: signal.outcome === 'MATCH', warning: signal.outcome === 'UNKNOWN' }">{{ statuses[signal.outcome] }}</td>
             <td>{{ numeric(signal.relativeVolume) }}</td><td>{{ numeric(signal.oiChangeRatio, 100) }}</td>
+            <td v-if="mode === 'history'" :class="{ success: delivery?.status === 'SENT', warning: delivery?.status === 'UNKNOWN' }">
+              {{ delivery ? deliveryLabels[delivery.status] ?? delivery.status : '—' }}
+            </td>
             <td><details>
               <summary>查看</summary>
               <p>{{ reasons[signal.reason] ?? signal.reason }}</p>
               <p v-if="evaluatedAt">记录于 {{ time(evaluatedAt) }}</p>
+              <template v-if="delivery">
+                <p>Telegram {{ deliveryLabels[delivery.status] ?? delivery.status }} · 尝试 {{ delivery.attempts }} 次</p>
+                <p>更新时间（UTC+8）{{ time(delivery.updatedAt) }}</p>
+                <p v-if="delivery.messageId">消息编号 {{ delivery.messageId }}</p>
+                <p v-if="delivery.detail">{{ deliveryDetails[delivery.detail] ?? delivery.detail }}</p>
+              </template>
               <template v-if="signal.evidence">
                 <p>当期成交量 {{ signal.evidence.volume }}</p>
                 <p>前 12 根成交量（由早到晚）</p>

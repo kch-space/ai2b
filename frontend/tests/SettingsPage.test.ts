@@ -35,7 +35,7 @@ describe('settings page', () => {
   it('shows read-only defaults, not fake backend configuration controls', () => {
     route('system'); wrapper = mount(SettingsPage)
     expect(wrapper.text()).toContain('不是实时后端配置查询')
-    expect(wrapper.text()).toContain('认证尚未实现')
+    expect(wrapper.text()).toContain('面板需要管理员登录')
     expect(wrapper.find('form').exists()).toBe(false)
   })
 

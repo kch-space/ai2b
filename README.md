@@ -8,13 +8,13 @@
 
 | 模块 | 当前能力 |
 | --- | --- |
-| 工程与数据 | Java 21 / Spring Boot、Vue 3 / TypeScript、MySQL、Flyway V1–V8、本机健康检查 |
+| 工程与数据 | Java 21 / Spring Boot、Vue 3 / TypeScript、MySQL、SQL 手动初始化、本机健康检查 |
 | 第三方行情 | CoinGecko 现货行情，Coinalyze 永续合约覆盖、K 线、OI、费率、多空比和爆仓 |
 | 信号与事件 | 概览显示 Coinalyze 放量与 OI 影子信号，支持采集记录与快照回放 |
-| Telegram | 加密配置、连接验证、Chat ID 发现、手动测试 |
+| Telegram | 加密配置、连接验证、Chat ID 发现、手动测试和实时信号自动通知 |
 | AI | OpenAI-compatible 连接与回复测试，配置与手动测试 |
 
-Binance 采集、同步接口和价格规则已下线。V7 清理已退役的 Binance 行情、事件、通知任务和事件分析报告表，保留第三方快照、集成配置及配置操作审计。V8 保留第三方信号的判定记录。自动通知尚未接入。真实供应商与长期采集仍待验收。
+Binance 采集、同步接口和价格规则已下线。当前数据库保存第三方快照、信号判定、Telegram 通知队列、集成配置及配置操作审计。
 
 ## 页面导航
 
@@ -48,9 +48,15 @@ docker run --rm -it ai2b-backend --hash-password
 | --- | --- |
 | `AI2B_MASTER_KEY` | 用 `openssl rand -base64 32` 生成。保存集成凭据后须保留同一主密钥。 |
 | `AI2B_DB_HOST`、`AI2B_DB_PORT` | Docker Desktop 上的宿主机默认使用 `host.docker.internal:3306`，远程库填写容器可达的地址。 |
-| `AI2B_DB_NAME`、`AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 填写已有项目数据库的库名、用户名和密码。 |
+| `AI2B_DB_NAME`、`AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 首版库名填写 `ai2b`，并提供该库的用户名和密码。 |
 | `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
 | `AI2B_PANEL_PORT` | 默认 `8081`，可按需修改本机面板端口。 |
+
+部署前，在仓库根目录用 MySQL 管理账号执行一次初始化 SQL。
+
+```bash
+mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
+```
 
 ### 2. 分开启动前后端
 
@@ -72,16 +78,9 @@ docker compose up -d --wait
 
 默认访问 [本机面板](http://127.0.0.1:8081/)。后端会创建共享网络，前端加入该网络后即可访问 API。只更新一端时，在对应目录重新执行构建和启动命令。
 
-### 3. 一键启动与停止
+### 3. 停止服务
 
-也可以在仓库根目录统一启动两个服务：
-
-```bash
-docker compose up -d --build --wait
-docker compose ps
-```
-
-两种方式择一使用。统一启动时在根目录执行 `docker compose down`。分开启动时，在前端、后端目录依次执行该命令。Compose 只管理前后端。Flyway 会在后端启动时迁移配置指向的数据库。面板默认只绑定本机。 [部署细节](docs/DOCKER.md)
+先在 `frontend/` 执行 `docker compose down`，再在 `backend/` 执行同一命令。宿主机 MySQL 继续运行。Flyway 会在后端启动时迁移配置指向的数据库。 [部署细节](docs/DOCKER.md)
 
 ## Mac 本地开发启动
 
@@ -94,7 +93,7 @@ cp backend/src/main/resources/application-dev.yml.example backend/src/main/resou
 chmod 600 backend/src/main/resources/application-dev.yml
 ```
 
-已有开发库由 Flyway 在应用启动时自动应用当前迁移。新库按[开发说明](docs/DEVELOPMENT.md#数据库配置与首次初始化)初始化。
+首版启动前，执行 `backend/sql/init.sql` 创建 `ai2b` 和业务表。建库与账号配置见[开发说明](docs/DEVELOPMENT.md#数据库配置与首次初始化)。
 
 ```bash
 # 终端一：仓库根目录，默认 dev；IDEA 也可直接运行主类
@@ -116,16 +115,16 @@ npm run dev
 
 1. 设置页填写配置，先保持关闭，确认保存至后端。Telegram 可先仅保存 Token，再打开机器人发送 `/start`，回页面获取并选择 Chat ID、确认保存；也可手填。Token/API Key 使用 AES-GCM 加密，不回传明文。
 2. 明确确认后执行 Telegram 连接/测试消息、AI 连接/回复测试；即使自动功能关闭，手动测试也会真实联网，可能发送消息或产生费用。
-3. 确认接收人后可启用 Telegram。当前可手动发送测试消息，Coinalyze 影子信号尚未接入通知。`SENT` 表示 Telegram 接受，历史 `SIMULATED` 表示旧版模拟记录。
+3. 确认接收人后，可在 Telegram 设置启用实时通知并选择 P1 及以上。当前规则命中属于 P1，发送结果可在「信号历史」查看。
 4. 启用手动 AI 分析后，在事件详情确认发送该事件证据并生成报告；模型输出需人工核实。
 
 开发主密钥默认首次保存时创建于 `~/.ai2b/integration.key`（0600），须与数据库分别备份。生产 profile 必须注入稳定的 `AI2B_MASTER_KEY`，通过 `mvn -f backend/pom.xml clean package` 打包，再显式激活 prod。JAR 始终排除本地 dev 配置。
 
-默认模型白名单为 `api.openai.com`，其他服务商通过后端 `AI2B_AI_ALLOWED_HOSTS` 配置；本地模型须显式设置 `AI2B_ALLOW_LOCAL_AI=true`。当前不支持任意地址或系统代理。完整步骤、安全及故障边界见[集成说明](docs/INTEGRATIONS.md)。
+在面板中填写 AI 服务的 Base URL。公网服务使用 HTTPS，后端所在环境的回环地址也支持 HTTP。完整配置见[集成说明](docs/INTEGRATIONS.md)。
 
 ## 后续开发与接入
 
-1. **先验真实环境：** MySQL V4/V5、主密钥备份恢复、长期采集、用户确认的 Telegram/AI 联调。
+1. **先验真实环境：** MySQL 首版初始化、主密钥备份恢复、长期采集、用户确认的 Telegram/AI 联调。
 2. **再补安全与运维：** 完整认证、通知人工核对/重试、队列监控、部署与恢复。
 3. **完善 P0：** 自选、ticker/更多币种、规则编辑与版本切换、RVOL/OI/资金费率规则及完整业务验收。
 4. **按需扩展：** Telegram Bot 查询、自动/异步 AI 报告、历史效果统计与回测；现货、订单簿、链上数据须先核实授权与成本。

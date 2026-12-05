@@ -55,7 +55,7 @@ function askSave() {
 function askTest(action: string) { if (config.value?.secretConfigured && !dirty.value && !busy.value && !loading.value) { pending.value = action; error.value = ''; result.value = null } }
 const confirmation = computed(() => {
   if (pending.value === 'save') return enabled.value
-    ? telegram.value ? `保存后启用真实 Telegram 预警，后续新事件会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
+    ? telegram.value ? `保存后启用真实 Telegram 预警，后续符合通知级别的实时命中会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
       : '保存后允许手动调用 AI 分析。不会自动发送行情；每次分析仍需确认。密钥将加密保存到后端，确认？'
     : `将配置及输入的新密钥提交本机后端，密钥加密保存、不回传。${telegram.value ? `接收 Chat ID：${settings.value.chatId || '尚未绑定'}。` : ''}此操作不调用外部服务；Telegram 旧版本待发送任务会取消。确认？`
   if (pending.value === 'chats') return '将使用已保存 Token 请求 Telegram getMe 和 getUpdates，读取最早 100 条待处理更新，筛选 /start 会话。不会确认消费更新、删除 webhook、发送消息或自动绑定；请勿与其他收消息程序同时使用。确认联网？'
@@ -109,7 +109,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button v-if="!config && !loading" @click="load">重试读取</button>
     <template v-if="config">
-      <div class="integration-notice"><strong>{{ telegram ? 'Telegram 连接和发送测试' : 'AI 连接和回复测试' }}</strong><p>{{ telegram ? '当前支持手动测试消息，自动预警尚未接入。' : '连接和回复测试使用已保存配置，每次调用需确认。' }}</p></div>
+      <div class="integration-notice"><strong>{{ telegram ? 'Telegram 连接和发送测试' : 'AI 连接和回复测试' }}</strong><p>{{ telegram ? '启用后，新出现的实时 P1 命中可自动发送。选择仅 P0 会过滤当前规则。' : '连接和回复测试使用已保存配置，每次调用需确认。' }}</p></div>
       <div v-if="telegram" class="integration-notice telegram-setup">
         <strong>三步绑定 Telegram</strong>
         <ol><li>先输入并保存 Bot Token，Chat ID 可暂时留空，保持预警关闭。</li><li>点击“连接机器人”，打开机器人会话并发送 <code>/start</code>。</li><li>点击“从 /start 获取 Chat ID”，选择自己的会话，核对后保存。</li></ol>
@@ -124,12 +124,12 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
           <template v-if="telegram">
             <div class="test-actions"><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button></div>
             <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="先留空，发送 /start 后获取；也可手动填写" /><small>测试消息发送至已保存的接收人。</small></div>
-            <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />保存自动通知偏好（功能待接入）</label>
+            <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />启用实时信号 Telegram 通知</label>
             <div class="settings-field"><label for="minimum-severity">最低通知级别</label><select id="minimum-severity" v-model="settings.minimumSeverity"><option value="P0">仅 P0 · 紧急</option><option value="P1">P1 及以上</option></select></div>
-            <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含价格窗口与触发证据</label>
+            <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含成交量倍数与 OI 变化</label>
           </template>
           <template v-else>
-            <div class="settings-field"><label for="ai-url">Base URL</label><input id="ai-url" v-model="settings.baseUrl" type="url" maxlength="500" autocomplete="off" /><small>服务端允许主机：{{ overview?.aiAllowedHosts.join(', ') || '无' }}；本地模型 {{ overview?.allowLocalAI ? '允许' : '禁止' }}。其他主机需在后端环境白名单配置。</small></div>
+            <div class="settings-field"><label for="ai-url">Base URL</label><input id="ai-url" v-model="settings.baseUrl" type="url" maxlength="500" autocomplete="off" /><small>公网服务使用 HTTPS，回环地址也支持 HTTP。</small></div>
             <div class="settings-field"><label for="ai-model">模型 ID</label><input id="ai-model" v-model="settings.model" maxlength="128" autocomplete="off" placeholder="填写实际 model ID" /></div>
             <div class="settings-field-grid"><div class="settings-field"><label for="ai-temperature">Temperature</label><input id="ai-temperature" v-model="settings.temperature" type="number" min="0" max="2" step="0.1" /></div><div class="settings-field"><label for="ai-tokens">Max tokens</label><input id="ai-tokens" v-model="settings.maxTokens" type="number" min="1" max="32768" /></div></div>
           </template>

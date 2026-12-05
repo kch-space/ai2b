@@ -24,8 +24,15 @@ public class IntegrationService {
         this.jdbc=jdbc; this.mapper=mapper; this.vault=vault; this.http=http; this.tx=tx; this.clock=clock;
     }
     public Config config(String kind) {
+        return readConfig(kind, false);
+    }
+    public Config lockTelegramConfig() {
+        return readConfig("TELEGRAM", true);
+    }
+    private Config readConfig(String kind, boolean lock) {
         requireKind(kind);
-        return jdbc.query("SELECT * FROM integration_config WHERE kind=?", (rs,n) -> new Config(kind,rs.getLong("version_number"),rs.getBoolean("enabled"),
+        String sql = "SELECT * FROM integration_config WHERE kind=?" + (lock ? " FOR UPDATE" : "");
+        return jdbc.query(sql, (rs,n) -> new Config(kind,rs.getLong("version_number"),rs.getBoolean("enabled"),
                 parse(rs.getString("settings_json")),rs.getString("secret_ciphertext")),kind).getFirst();
     }
     public Map<String,Object> view(String kind) {
@@ -33,15 +40,14 @@ public class IntegrationService {
         return Map.of("kind",kind,"version",c.version(),"enabled",c.enabled(),"settings",c.settings(),"secretConfigured",c.ciphertext()!=null);
     }
     public Map<String,Object> overview() {
-        return Map.of("telegram",view("TELEGRAM"),"ai",view("AI"),"aiAllowedHosts",http.allowedHosts(),"allowLocalAI",http.allowLocal(),"audit",audits());
+        return Map.of("telegram",view("TELEGRAM"),"ai",view("AI"),"audit",audits());
     }
     public Map<String,Object> save(String kind, Update update) {
         requireKind(kind);
         if (update.settings()==null || update.settings().size()>10 || update.secret()!=null && update.secret().length()>500) throw new IntegrationException(400,"配置参数无效");
         Map<String,Object> clean=validate(kind,update.settings());
         return tx.execute(ignored -> {
-            jdbc.queryForObject("SELECT version_number FROM integration_config WHERE kind=? FOR UPDATE",Long.class,kind);
-            Config old=config(kind);
+            Config old=readConfig(kind, true);
             if (old.version()!=update.version()) throw new IntegrationException(409,"配置已变更，请刷新后重试");
             String cipher=old.ciphertext();
             if (update.clearSecret()) cipher=null;
@@ -58,6 +64,13 @@ public class IntegrationService {
             }
             jdbc.update("UPDATE integration_config SET version_number=version_number+1,enabled=?,settings_json=?,secret_ciphertext=?,updated_at=? WHERE kind=?",
                     update.enabled(),json(clean),cipher,Timestamp.from(clock.instant()),kind);
+            if (kind.equals("TELEGRAM")) {
+                jdbc.update("""
+                        UPDATE signal_telegram_outbox
+                        SET status='CANCELLED', updated_epoch=?, detail='CONFIG_CHANGED'
+                        WHERE status='PENDING'
+                        """, clock.instant().getEpochSecond());
+            }
             audit(kind,"SAVE","SUCCESS",update.enabled()?"Enabled by local user":"Saved disabled configuration");
             return view(kind);
         });

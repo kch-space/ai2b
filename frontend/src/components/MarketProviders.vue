@@ -121,7 +121,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
   </section>
   <section v-if="overview && futuresConfigured && signals.length" class="panel">
     <div class="panel-heading"><h2>放量与 OI 联动 · Coinalyze</h2><a class="text-link" href="#/signals">查看信号历史 →</a></div>
-    <p class="note">影子规则，使用闭合 5 分钟数据。成交量达到前 12 根均量的 2 倍，且 USD 名义持仓量变化达到 5% 时命中。</p>
+    <p class="note">使用闭合 5 分钟数据。成交量达到前 12 根均量的 2 倍，且 USD 名义持仓量变化达到 5% 时命中。</p>
     <div class="provider-table"><table>
       <thead><tr><th>永续合约</th><th>状态</th><th>窗口起点（UTC+8）</th><th>成交量倍数</th><th>OI 变化（%）</th></tr></thead>
       <tbody><tr v-for="signal in signals" :key="signal.symbol">
