@@ -1,3 +1,8 @@
+map "${AI2B_API_UPSTREAM}" $api_upstream {
+    ~^(?<api_base>.+?)/+$ $api_base;
+    default "${AI2B_API_UPSTREAM}";
+}
+
 server {
     listen 80;
     server_name _;
@@ -5,15 +10,17 @@ server {
 
     # Resolve the Compose service again when its container is replaced.
     resolver 127.0.0.11 valid=5s ipv6=off;
-    set $api_upstream backend:8080;
     proxy_set_header Host $http_host;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
 
     location /api/ {
-        proxy_pass http://$api_upstream;
+        proxy_pass $api_upstream$request_uri;
     }
 
     location = /actuator/health {
-        proxy_pass http://$api_upstream;
+        proxy_pass $api_upstream$request_uri;
     }
 
     location /assets/ {

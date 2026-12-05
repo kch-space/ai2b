@@ -4,7 +4,7 @@
 !index.html
 !tsconfig.json
 !vite.config.ts
-!nginx.conf
+!default.conf.template
 !src/
 !src/**
 !public/

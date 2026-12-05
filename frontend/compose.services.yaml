@@ -3,6 +3,8 @@ services:
     build: ./frontend
     networks: [panel]
     restart: unless-stopped
+    environment:
+      AI2B_API_UPSTREAM: "${AI2B_API_UPSTREAM:-http://backend:${AI2B_BACKEND_PORT:-8080}}"
     ports:
       - target: 80
         published: "${AI2B_PANEL_PORT:-8081}"

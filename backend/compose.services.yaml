@@ -6,6 +6,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "${AI2B_BACKEND_PORT:-8080}"
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "${AI2B_SECURE_COOKIE:-false}"
       DB_HOST: ${AI2B_DB_HOST:-host.docker.internal}
       DB_PORT: ${AI2B_DB_PORT:-3306}
@@ -20,7 +21,7 @@ services:
       COINALYZE_API_KEY: ${COINALYZE_API_KEY:-}
       COINALYZE_SYMBOLS: ${COINALYZE_SYMBOLS:-BTCUSDT_PERP.A,ETHUSDT_PERP.A}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      test: ["CMD-SHELL", 'wget -q -O /dev/null "http://127.0.0.1:$$SERVER_PORT/actuator/health"']
       interval: 10s
       timeout: 5s
       retries: 6
