@@ -34,23 +34,35 @@ public class LocalAdminGuard implements HandlerInterceptor, WebMvcConfigurer {
                 && (origin == null || isLocalOrigin(origin));
         boolean explicitWrite = "integration-admin".equals(request.getHeader("X-AI2B-Action"))
                 && request.getContentType() != null && request.getContentType().startsWith("application/json");
-        if ((!localPanel && !trustedPanel) || "cross-site".equals(request.getHeader("Sec-Fetch-Site"))
-                || (!read && !explicitWrite)) {
-            response.setStatus(403);
-            response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"message\":\"集成管理仅允许受信任面板操作，写入需要明确操作请求头\"}");
-            return false;
+        if ((!localPanel && !trustedPanel) || "cross-site".equals(request.getHeader("Sec-Fetch-Site"))) {
+            return reject(response, "集成管理拒绝了当前面板来源，请核对 AI2B_PANEL_ORIGIN 和代理保留的 Host。");
+        }
+        if (!read && !explicitWrite) {
+            return reject(response, "集成管理写入需要 JSON 和 X-AI2B-Action 请求头，请检查代理是否保留请求头。");
         }
         response.setHeader("Cache-Control", "no-store");
         return true;
     }
 
+    private boolean reject(HttpServletResponse response, String message) throws java.io.IOException {
+        response.setStatus(403);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"message\":\"" + message + "\"}");
+        return false;
+    }
+
     private boolean matchesPanel(HttpServletRequest request, String origin) {
         if (panelOrigin.isBlank() || (origin != null && !origin.equals(panelOrigin))) return false;
-        URI uri = URI.create(panelOrigin);
-        int port = uri.getPort() == -1 ? ("https".equals(uri.getScheme()) ? 443 : 80) : uri.getPort();
-        return request.getServerName().equalsIgnoreCase(uri.getHost()) && request.getServerPort() == port
-                && request.getScheme().equals(uri.getScheme());
+        URI panel = URI.create(panelOrigin);
+        String host = panel.getHost();
+        String authority = request.getHeader("Host");
+        if (host == null || authority == null || !request.getServerName().equalsIgnoreCase(host)) return false;
+
+        // A TLS-terminating proxy forwards over HTTP but preserves the public Host.
+        int defaultPort = "https".equals(panel.getScheme()) ? 443 : 80;
+        int panelPort = panel.getPort() == -1 ? defaultPort : panel.getPort();
+        return authority.equalsIgnoreCase(host + ":" + panelPort)
+                || (panelPort == defaultPort && authority.equalsIgnoreCase(host));
     }
 
     private boolean isLoopback(String address) {

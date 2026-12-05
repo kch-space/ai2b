@@ -3,6 +3,7 @@ package com.ai2b.crypto.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,7 +30,7 @@ class PanelSecurityTest {
     static void credentials(DynamicPropertyRegistry registry) {
         String hash = new BCryptPasswordEncoder(10).encode(PASSWORD);
         registry.add("auth.password-hash", () -> hash);
-        registry.add("integrations.panel-origin", () -> "http://127.0.0.1:8081");
+        registry.add("integrations.panel-origin", () -> "https://panel.example");
     }
 
     @Test
@@ -56,19 +57,10 @@ class PanelSecurityTest {
         mvc.perform(get("/api/v1/market-providers").session(session)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/signals").session(session)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/signals/replay").session(session)).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/integrations").session(session).with(request -> {
-            request.setRemoteAddr("172.22.0.1");
-            request.setServerName("127.0.0.1");
-            request.setServerPort(8081);
-            return request;
-        })).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/integrations").session(session).with(this::viaPanelProxy))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/v1/integrations").session(session).header("Origin", "https://outside.example")
-                .with(request -> {
-                    request.setRemoteAddr("172.22.0.1");
-                    request.setServerName("127.0.0.1");
-                    request.setServerPort(8081);
-                    return request;
-                })).andExpect(status().isForbidden());
+                .with(this::viaPanelProxy)).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/integrations/telegram/test/send").session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN", token))
@@ -76,6 +68,13 @@ class PanelSecurityTest {
 
         String freshToken = token(mvc.perform(get("/api/v1/auth/csrf").session(session))
                 .andReturn().getResponse().getContentAsString());
+        mvc.perform(put("/api/v1/integrations/ai").session(session).with(this::viaPanelProxy)
+                .header("Origin", "https://panel.example").header("X-CSRF-TOKEN", freshToken)
+                .header("X-AI2B-Action", "integration-admin").contentType("application/json")
+                .content("""
+                        {"version":0,"enabled":false,"settings":{"baseUrl":"https://api.openai.com/v1",
+                        "model":"test-model","temperature":"0.2","maxTokens":"1024"},"clearSecret":false}
+                        """)).andExpect(status().isOk());
         mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN", freshToken))
                 .andExpect(status().isNoContent());
         assertThat(session.isInvalid()).isTrue();
@@ -97,6 +96,16 @@ class PanelSecurityTest {
         var unconfigured = new AdminAuthentication("admin", "", clock);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> unconfigured.authenticate(correct))
                 .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+    }
+
+    private org.springframework.mock.web.MockHttpServletRequest viaPanelProxy(
+            org.springframework.mock.web.MockHttpServletRequest request) {
+        request.addHeader("Host", "panel.example");
+        request.setRemoteAddr("172.22.0.1");
+        request.setServerName("panel.example");
+        request.setScheme("http");
+        request.setServerPort(80);
+        return request;
     }
 
     private String token(String body) throws Exception {
