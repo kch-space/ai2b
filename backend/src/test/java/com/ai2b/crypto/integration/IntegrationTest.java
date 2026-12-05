@@ -6,13 +6,8 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import java.math.BigDecimal;
-import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
-import com.ai2b.crypto.alert.AlertEngine;
-import com.ai2b.crypto.instrument.Instrument;
-import com.ai2b.crypto.kline.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +18,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties="integrations.master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 @ActiveProfiles("test")
@@ -35,8 +29,6 @@ class IntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
-    @Autowired KlineRepository klines;
-    @Autowired TransactionTemplate tx;
     @MockitoBean SafeHttpTransport http;
     private final String token="123456789:abcdefghijklmnopqrstuvw";
     private Map<String,Object> tg(String chat) {return Map.of("chatId",chat,"minimumSeverity","P1","includeEvidence",true);}
@@ -99,88 +91,17 @@ class IntegrationTest {
                 .content("{\"confirmed\":false,\"version\":0}")).andExpect(status().isBadRequest());
         verify(http,never()).request(anyString(),anyString(),any(),any(),anyBoolean());
     }
-    private String event(boolean telegram) {
-        if(telegram)configs.save("TELEGRAM",new IntegrationService.Update(configs.config("TELEGRAM").version(),true,tg("-1001"),token,false));
-        Instant start=Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
-        jdbc.update("""
-                INSERT INTO instrument(exchange,market_type,symbol,base_asset,quote_asset,margin_asset,contract_type,status,price_tick_size,quantity_step_size,created_at,updated_at)
-                VALUES ('BINANCE','USD_M_FUTURES','BTCUSDT','BTC','USDT','USDT','PERPETUAL','TRADING',0.01,0.001,?,?)
-                """,Timestamp.from(start),Timestamp.from(start));
-        Instrument instrument=klines.findInstrument("BTCUSDT").orElseThrow();
-        var bars=new ArrayList<Kline>();
-        for(int i=0;i<6;i++){Instant open=start.plusSeconds(i*60L);BigDecimal p=new BigDecimal(i==5?"89":"100");bars.add(new Kline(open,open.plusMillis(59999),p,p,p,p,BigDecimal.ONE,BigDecimal.ONE,1,BigDecimal.ZERO,BigDecimal.ZERO,open.plusSeconds(62)));}
-        klines.saveLivePage(instrument,bars,start,start,start.plusSeconds(300),start.plusSeconds(362));
-        var engine=new AlertEngine(jdbc,klines,mapper,tx,Clock.fixed(start.minusSeconds(1),ZoneOffset.UTC),false);engine.integrations(configs);
-        engine.evaluate("BTCUSDT",start.plusSeconds(365));engine.evaluate("BTCUSDT",start.plusSeconds(365));
-        return jdbc.queryForObject("SELECT id FROM alert_event",String.class);
-    }
-    @Test void enabledTelegramAddsOnlyOneRealOutboxAndReconfigureCancelsIt(){
-        event(true);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_outbox WHERE channel='MOCK'",Long.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_outbox WHERE channel='TELEGRAM'",Long.class)).isEqualTo(1);
-        configs.save("TELEGRAM",new IntegrationService.Update(1,false,tg("-1002"),null,false));
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("CANCELLED");
-    }
-    @Test void telegramWorkerDeliversRealStatusAndDefiniteRateLimitCanRetry() throws Exception {
-        event(true);Instant now=Instant.now().plusSeconds(2000);
-        var worker=new TelegramWorker(jdbc,tx,configs,clients,Clock.fixed(now,ZoneOffset.UTC),true);
-        var job=worker.claim(now);assertThat(job).isNotNull();
-        worker.finish(job,null,new IntegrationException(429,"rate limited",false,30),now);
-        assertThat(worker.claim(now.plusSeconds(29))).isNull();
-        var retry=worker.claim(now.plusSeconds(31));worker.finish(retry,"telegram:42",null,now.plusSeconds(32));
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("SENT");
-        assertThat(jdbc.queryForObject("SELECT provider_message_id FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("telegram:42");
-    }
-    @Test void expiredRealLeaseAndAmbiguousNetworkOutcomeNeverBlindlyResend(){
-        event(true);Instant now=Instant.now().plusSeconds(2000);
-        var worker=new TelegramWorker(jdbc,tx,configs,clients,Clock.fixed(now,ZoneOffset.UTC),true);
-        var job=worker.claim(now);assertThat(job).isNotNull();
-        assertThat(worker.claim(now.plusSeconds(31))).isNull();
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("DEAD");
-        assertThat(jdbc.queryForObject("SELECT last_error FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).contains("delivery unknown");
-        verify(http,never()).request(anyString(),anyString(),any(),any(),anyBoolean());
-    }
-    @Test void explicitEventAnalysisPersistsEvidenceAndReportWithoutBlockingAlerts() throws Exception {
-        String id=event(false);
-        configs.save("AI",new IntegrationService.Update(0,true,ai(),"test-key",false));
-        when(http.request(endsWith("/chat/completions"),eq("POST"),eq("test-key"),any(),eq(false)))
-                .thenReturn(mapper.readTree("{\"choices\":[{\"message\":{\"content\":\"测试研究结果，需核实。\"}}]}"));
-        mvc.perform(post("/api/v1/integrations/ai/test/analyze").header("X-AI2B-Action","integration-admin").contentType("application/json")
-                .content(mapper.writeValueAsString(Map.of("confirmed",true,"version",1,"eventId",id))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.reply").value("测试研究结果，需核实。"));
-        mvc.perform(get("/api/v1/integrations/ai/reports/"+id)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].model").value("test-model"));
-        assertThat(jdbc.queryForObject("SELECT evidence_json FROM integration_ai_report",String.class)).contains("changeRatio");
-    }
-    @Test void workerUsesTelegramAdapterAndMockQueueIsNotClaimed() throws Exception {
-        event(true);
-        when(http.request(contains("sendMessage"),eq("POST"),isNull(),any(),eq(true)))
-                .thenReturn(mapper.readTree("{\"ok\":true,\"result\":{\"message_id\":99}}"));
-        var worker=new TelegramWorker(jdbc,tx,configs,clients,Clock.fixed(Instant.now().plusSeconds(2000),ZoneOffset.UTC),true);
-        assertThat(worker.runOne()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("SENT");
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='MOCK'",String.class)).isEqualTo("PENDING");
-        assertThat(worker.runOne()).isFalse();
-    }
-    @Test void ambiguousSendFailureIsDeadAndErrorsContainNoCredentials() {
-        event(true);Instant now=Instant.now().plusSeconds(2000);
-        var worker=new TelegramWorker(jdbc,tx,configs,clients,Clock.fixed(now,ZoneOffset.UTC),true);
-        var job=worker.claim(now);
-        worker.finish(job,null,new IntegrationException(502,"网络结果未知",false,15),now);
-        assertThat(worker.claim(now.plusSeconds(60))).isNull();
-        assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox WHERE channel='TELEGRAM'",String.class)).isEqualTo("DEAD");
-        assertThat(configs.audits().toString()).doesNotContain(token);
-    }
     @Test void savedVersionAndCooldownProtectRealTestCalls() throws Exception {
         configs.save("TELEGRAM",new IntegrationService.Update(0,false,tg("-1001"),token,false));
         when(http.request(contains("getMe"),eq("POST"),isNull(),any(),eq(true)))
                 .thenReturn(mapper.readTree("{\"ok\":true,\"result\":{\"username\":\"test_bot\"}}"));
         // New controller gives this test an isolated local request gate.
-        var controller=new IntegrationController(configs,clients,jdbc,Clock.fixed(Instant.now(),ZoneOffset.UTC));
-        assertThat(controller.test("telegram","connect",new IntegrationController.Confirmation(true,null,1))).containsEntry("success",true);
-        assertThatThrownBy(()->controller.test("telegram","send",new IntegrationController.Confirmation(true,null,1)))
+        var controller=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC));
+        assertThat(controller.test("telegram","connect",new IntegrationController.Confirmation(true,1))).containsEntry("success",true);
+        assertThatThrownBy(()->controller.test("telegram","send",new IntegrationController.Confirmation(true,1)))
                 .isInstanceOf(IntegrationException.class).hasMessageContaining("频繁");
-        var fresh=new IntegrationController(configs,clients,jdbc,Clock.fixed(Instant.now(),ZoneOffset.UTC));
-        assertThatThrownBy(()->fresh.test("telegram","connect",new IntegrationController.Confirmation(true,null,0)))
+        var fresh=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC));
+        assertThatThrownBy(()->fresh.test("telegram","connect",new IntegrationController.Confirmation(true,0)))
                 .isInstanceOf(IntegrationException.class).hasMessageContaining("已变更");
         verify(http,times(1)).request(anyString(),anyString(),any(),any(),anyBoolean());
     }

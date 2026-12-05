@@ -2,13 +2,12 @@
 export interface Preferences {
   version: 1
   refreshSeconds: 15 | 30 | 60
-  marketPageSize: 10 | 25 | 50
   telegram: { chatId: string; minimumSeverity: 'P0' | 'P1'; includeEvidence: boolean }
   ai: { baseUrl: string; model: string; temperature: string; maxTokens: string }
 }
 export const STORAGE_KEY = 'ai2b.ui-preferences.v1'
 export function defaults(): Preferences {
-  return { version: 1, refreshSeconds: 30, marketPageSize: 10,
+  return { version: 1, refreshSeconds: 30,
     telegram: { chatId: '', minimumSeverity: 'P1', includeEvidence: true },
     ai: { baseUrl: 'https://api.openai.com/v1', model: '', temperature: '0.2', maxTokens: '1024' } }
 }
@@ -19,15 +18,14 @@ export function readPreferences(): Preferences {
     const data: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
     if (!object(data) || data.version !== 1) return result
     if (typeof data.refreshSeconds === 'number' && [15, 30, 60].includes(data.refreshSeconds)) result.refreshSeconds = data.refreshSeconds as Preferences['refreshSeconds']
-    if (typeof data.marketPageSize === 'number' && [10, 25, 50].includes(data.marketPageSize)) result.marketPageSize = data.marketPageSize as Preferences['marketPageSize']
 
   } catch { /* Storage unavailable or corrupt: safe defaults, no automatic overwrites. */ }
   return result
 }
 export function savePreferences(value: Preferences): void {
   // Whitelist every field, even if a caller supplied extra secret fields.
-  const clean = { version: 1, refreshSeconds: value.refreshSeconds, marketPageSize: value.marketPageSize }
-  if (![15, 30, 60].includes(value.refreshSeconds) || ![10, 25, 50].includes(value.marketPageSize)) throw new Error('显示偏好参数无效')
+  const clean = { version: 1, refreshSeconds: value.refreshSeconds }
+  if (![15, 30, 60].includes(value.refreshSeconds)) throw new Error('显示偏好参数无效')
   localStorage.setItem(STORAGE_KEY, JSON.stringify(clean))
 }
 export function validateBaseUrl(value: string): string | null {

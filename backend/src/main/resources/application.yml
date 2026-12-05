@@ -16,7 +16,7 @@ spring:
       initialization-fail-timeout: 10000
   flyway:
     enabled: true
-    locations: classpath:db/migration,classpath:db/vendor/{vendor}
+    locations: classpath:db/migration,classpath:db/vendor/{vendor},classpath:db/application
     validate-on-migrate: true
     baseline-on-migrate: false
     clean-disabled: true
@@ -35,27 +35,10 @@ management:
       show-details: never
 
 market:
-  binance:
-    rest-base-url: https://fapi.binance.com
-  instruments:
-    sync-enabled: true
-    initial-delay-ms: 5000
-    sync-interval-ms: 3600000
-    cooldown-seconds: 60
-  klines:
-    enabled: true
-    initial-delay-ms: 15000
-    poll-interval-ms: 15000
-    cooldown-seconds: 10
-  metrics:
-    enabled: true
-    initial-delay-ms: 20000
-    poll-interval-ms: 30000
-  alerts:
-    enabled: true
-    initial-delay-ms: 25000
-    poll-interval-ms: 5000
-
+  providers:
+    coingecko-key: ${COINGECKO_DEMO_API_KEY:}
+    coinalyze-key: ${COINALYZE_API_KEY:}
+    coinalyze-symbols: ${COINALYZE_SYMBOLS:BTCUSDT_PERP.A,ETHUSDT_PERP.A}
 # Only local administration. Real integrations are disabled until explicitly saved/enabled.
 integrations:
   master-key: ${AI2B_MASTER_KEY:}

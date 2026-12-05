@@ -65,7 +65,6 @@ market:
   binance:
     rest-base-url: 'https://fapi.binance.com'
     api-key: 'your_api_key'
-    api-secret: 'your_api_secret'
   instruments:
     sync-enabled: true
   klines:
@@ -74,13 +73,13 @@ market:
     enabled: true
 ```
 
-不要复制示例覆盖本机已有配置。YAML 字符串使用单引号；值内的单引号写成两个单引号。真实 dev 配置已被 Git 忽略，权限为 `0600`。开发打包会包含 dev 配置，仅供本地使用；生产打包使用下文的 `-Pprod clean package`，排除 dev 文件。
+不要复制示例覆盖本机已有配置。YAML 字符串使用单引号；值内的单引号写成两个单引号。真实 dev 配置已被 Git 忽略，权限为 `0600`。IDE 和 Maven 开发运行可读取本地 YAML。所有打包产物均排除 dev 文件。
 
 `src/main/resources/application.yml` 保存公共配置，设置 `spring.profiles.default: dev`。`application-dev.yml` 保存本地数据库与币安真实值，`application-prod.yml` 保存生产环境配置占位符；测试使用 `src/test/resources/application-test.yml`。IDE 直接运行主类或通过 Maven 启动即可读取 dev，无需设置工作目录或环境变量。初始化工具读取相同的 dev 文件，不加载 `.env.local`。
 
 两个大户多空比接口使用 `market.binance.api-key`；合约信息、K 线与其他指标不发送密钥。`api-secret` 预留给未来账户签名功能，当前业务不用。当前配置已通过独立只读账户调用验证，但产品中的账户签名请求、余额与个人持仓功能尚未实现。真实值只保存在本机后端配置，不要放入前端 `VITE_*`、日志或版本库。
 
-已有库先备份，再正常启动；应用 Flyway 加载 `classpath:db/migration,classpath:db/vendor/{vendor}`，自动应用新增迁移。对于尚不存在的开发库，审阅迁移 SQL 后执行：
+已有库先备份，再正常启动；应用 Flyway 加载 `classpath:db/migration,classpath:db/vendor/{vendor},classpath:db/application`，自动应用新增迁移。对于尚不存在的开发库，审阅迁移 SQL 后执行：
 
 ```bash
 ./backend/tools/initialize-database.sh
@@ -110,8 +109,7 @@ npm run dev
 
 | 地址 | 用途 |
 | --- | --- |
-| `http://127.0.0.1:5173` | 首页、合约列表、手动同步 |
-| `http://127.0.0.1:5173/#/market/BTCUSDT` | BTC K 线详情；页面内可切换 ETH |
+| `http://127.0.0.1:5173` | 概览、第三方数据源和事件中心 |
 | `http://127.0.0.1:8080/api/v1/health` | 应用可用性，不检查行情或数据库 |
 | `http://127.0.0.1:8080/actuator/health` | 包含数据库的汇总健康；数据库故障可返回 503 |
 
@@ -122,8 +120,8 @@ IDE 直接运行 `CryptoIntelligenceApplication`，未指定 profile 时默认�
 ```bash
 cd backend
 mvn spring-boot:run
-# 本地开发 JAR 同样默认使用 dev
-java -jar target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar
+# 本地开发 JAR 通过外部路径加载 dev YAML
+java -jar target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:./src/main/resources/application-dev.yml
 ```
 
 Windows PowerShell 同样在 `backend` 目录执行 `mvn spring-boot:run`，读取相同的 YAML；新库初始化执行 `backend/tools/Initialize-Database.ps1`，无需 DB_* 环境变量。Mac 数据库初始化脚本不依赖 PowerShell。
@@ -183,19 +181,19 @@ npm run build
 
 当前测试快照见顶部；历史小节中的 55/53、67/64、88 等为各阶段当时结果。后端自动化测试启用 `test` profile，使用本地 H2（MySQL 模式），不加载 dev YAML，覆盖公共数据源配置且禁用自动同步与采集，不连接远程库或交易所。HTTP 适配器使用本地 HTTP fixture 验证路径、响应解析与限流；集成测试验证幂等、状态更新、缺失保留、事务回滚、精度、分页和输入校验。K 线测试另覆盖闭合过滤、稀疏页、连续检查点、重启恢复、共享退避、单任务调度与时钟偏差。前端覆盖连接状态、列表、筛选分页、精度字符串、图表缺口、方向键查看、区间切换、同步成功/失败、轮询、超时和卸载取消。
 
-产物：`backend/target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar`、`frontend/dist/`，均忽略。普通构建的开发 JAR 默认使用 dev；生产打包必须使用下面的 `-Pprod clean package`，并在运行时显式启用 prod。浏览器检查记录与截图位于忽略的 `output/playwright/`、`.playwright-cli/`。
+产物：`backend/target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar`、`frontend/dist/`，均忽略。打包统一使用 `clean package`。生产运行时显式启用 prod。浏览器检查记录与截图位于忽略的 `output/playwright/`、`.playwright-cli/`。
 
 ## 生产配置与打包
 
 在 `src/main/resources/application-prod.yml` 中维护生产配置，当前数据库与币安配置保留环境变量占位符，部署时提供生产值。生产启动显式使用 `prod`，不会同时加载 dev。本机测试凭据仅保存在 `application-dev.yml`。
 
 ```bash
-# 仓库根目录；重新构建并从生产 JAR 排除 dev 配置
-mvn -B -ntp -f backend/pom.xml -Pprod clean package
+# 仓库根目录
+mvn -B -ntp -f backend/pom.xml clean package
 java -jar backend/target/crypto-intelligence-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod
 ```
 
-Maven 的 `-Pprod` 控制打包时排除 dev 配置，Spring 的 `--spring.profiles.active=prod` 控制运行时选择生产配置。生产凭据未配置时不会使用本地测试库。
+所有 JAR 排除本地 `application-dev.yml`。Spring 的 `--spring.profiles.active=prod` 在运行时选择生产配置。生产凭据未配置时不会使用本地测试库。
 
 ## 历史配置验证（2026-11-28，集成开发前）
 

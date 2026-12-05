@@ -1,5 +1,7 @@
 # Telegram 与 AI 服务端集成
 
+> V7 后，Telegram 和 AI 配置及手动连接测试继续可用。旧事件分析、自动发送队列和相关历史接口已移除，下面相关流程为历史参考。
+
 [返回项目介绍](../README.md)
 
 更新日期：2026-11-28。下述配置、调用与持久化代码已实现；真实 Telegram/AI 联调及 MySQL V4/V5 验收尚未执行。
@@ -33,17 +35,11 @@
 - 配置版本冲突、没有 Token、未确认或非本机操作都不能获取；10 秒冷却与操作审计仍生效。获取后改 Token/配置、刷新失败或版本变化会清空候选，避免误用旧接收人。
 - 选择会话仅填入表单，通知开关不变；必须再次保存后才改变目标。尚无 Chat ID 时不能启用预警或发送测试消息。
 
-## Telegram 启用与 MOCK 显示
+## Telegram 通知状态
 
-| 操作 / 状态 | 页面渠道摘要 | 实际含义 |
-| --- | --- | --- |
-| 仅保存真实 Token / Chat ID，自动开关关闭 | MOCK | 凭据已保存，但新预警仍仅生成模拟记录 |
-| 明确确认并启用真实预警 | MOCK+TELEGRAM | MOCK 保留；符合最低等级的新通知同时进入 Telegram 队列 |
-| 停用 / 换目标 / 更新配置 | 按当前开关显示 | 旧版本待处理任务取消，已开始请求不能保证撤回，历史不删除 |
+Telegram 未启用时通知渠道为 `NONE`。当前 worker 处理既有 Telegram 队列，Coinalyze 影子信号尚未入库或发送。旧 MOCK 记录保留作历史查询，待处理的旧模拟任务停止执行。
 
-**启用 Telegram 不会让 MOCK 自动消失。** 当前没有隐藏/关闭模拟记录的开关；这属于 [后续路线图](ROADMAP.md) 中的可选开发。页面配置摘要不等于历史发送结果，应逐条查看 `channel`、`status` 与尝试审计。MOCK 的 SIMULATED 永远不代表真实送达。
-
-连接验证与测试消息独立于自动开关，每次均需确认；测试成功不会自动启用预警，也不会回播旧事件。
+连接验证与测试消息每次均需确认。测试成功不会自动启用预警，也不会回播旧事件。
 
 ## 密钥与部署
 
@@ -72,13 +68,13 @@
 
 ## 通知可靠性
 
-- 原 MOCK outbox/worker 不变，仍仅生成 SIMULATED；新增 Telegram worker 不会领取 MOCK。
-- 事件/history/两类 outbox 同事务；Telegram 使用发送时的配置版本及固定 Chat ID，不将旧任务改发新接收人。
+- Telegram worker 只领取既有 TELEGRAM 队列。旧 Binance 规则已停用，Coinalyze 影子信号尚未接入通知。
+- 事件/history/Telegram outbox 同事务；Telegram 使用发送时的配置版本及固定 Chat ID，不将旧任务改发新接收人。
 - 任何 Telegram 配置保存都会取消 PENDING / PROCESSING 旧版本任务；已开始的外部请求不能保证撤回，其完成结果另有尝试审计。
 - Telegram 状态 `PENDING → PROCESSING → SENT`；429 明确拒绝可按服务商等待时间/指数退避重试（最多 5 次）。
 - **Telegram sendMessage 无幂等键。** 网络/超时/5xx 结果未知、真实发送租约过期时进入 DEAD，需人工核对，不自动重发以免重复消息。无 DEAD 人工重试接口；队列 ID 写入消息用于核对。
 - 配置停用/版本改变为 CANCELLED；SENT 只表示 Telegram 明确接受。保存版本 fencing 与尝试审计保留，不宣称端到端 exactly-once。
-- `market.alerts.enabled=false` 同时停止自动规则和两个 worker；手动确认的测试接口独立。
+- `integrations.telegram-worker-enabled=false` 停止 Telegram worker；手动确认的测试接口独立。
 
 ## API
 

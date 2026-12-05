@@ -2,17 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaults, readPreferences, savePreferences, STORAGE_KEY, validateAI, validateBaseUrl, validateTelegram } from '../src/settings/preferences'
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks() })
 describe('local UI preferences and non-secret drafts', () => {
-  it('defaults to a compact market and slower dashboard refresh', () => {
-    expect(readPreferences().marketPageSize).toBe(10)
+  it('defaults to a 30-second dashboard refresh', () => {
     expect(readPreferences().refreshSeconds).toBe(30)
   })
   it('whitelists non-secret fields even when supplied secret properties', () => {
-    const value = { ...defaults(), token: 'top-secret-token', apiKey: 'top-secret-key',
+    const value = { ...defaults(), marketPageSize: 25, token: 'top-secret-token', apiKey: 'top-secret-key',
       telegram: { ...defaults().telegram, botToken: 'secret-bot' }, ai: { ...defaults().ai, apiKey: 'secret-ai' } }
     savePreferences(value)
     const stored = localStorage.getItem(STORAGE_KEY)!
     expect(stored).not.toContain('secret')
-    expect(JSON.parse(stored)).toEqual({ version: 1, refreshSeconds: 30, marketPageSize: 10 })
+    expect(JSON.parse(stored)).toEqual({ version: 1, refreshSeconds: 30 })
   })
   it('recovers from malformed data and ignores unknown values', () => {
     localStorage.setItem(STORAGE_KEY, '{broken')

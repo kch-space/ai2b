@@ -13,10 +13,9 @@ describe('settings page', () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
     route('display'); wrapper = mount(SettingsPage)
     await wrapper.get('#refresh-seconds').setValue('15')
-    await wrapper.get('#market-size').setValue('25')
     await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toMatchObject({ refreshSeconds: 15, marketPageSize: 25 })
-    expect(wrapper.text()).toContain('返回概览或重新进入合约市场后生效')
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toMatchObject({ refreshSeconds: 15 })
+    expect(wrapper.text()).toContain('返回概览后生效')
     expect(fetch).not.toHaveBeenCalled()
   })
   it('routes integration settings to server-backed panels', async () => {

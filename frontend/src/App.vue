@@ -1,24 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import InstrumentList from './components/InstrumentList.vue'
 import Dashboard from './components/Dashboard.vue'
 import SettingsPage from './components/SettingsPage.vue'
-import AlertCenter from './components/AlertCenter.vue'
-import KlineDetail from './components/KlineDetail.vue'
-import type { MarketSymbol } from './api/klines'
+import MarketProviders from './components/MarketProviders.vue'
 import { getHealth, type HealthResponse } from './api/health'
 
-const route = ref(window.location.hash)
-const selectedSymbol = computed<MarketSymbol | null>(() => {
-  const match = /^#\/market\/(BTCUSDT|ETHUSDT)$/.exec(route.value)
-  return match ? match[1] as MarketSymbol : null
-})
-const section = computed(() => selectedSymbol.value || route.value === '#/markets' ? 'markets'
-  : route.value === '#/alerts' ? 'alerts' : /^#\/settings(?:\/|$)/.test(route.value) ? 'settings'
+function currentRoute() {
+  const hash = window.location.hash
+  if (hash === '#/markets' || hash === '#/alerts' || /^#\/market\/(BTCUSDT|ETHUSDT)$/.test(hash)) {
+    window.history.replaceState(window.history.state, '', '#/providers')
+    return '#/providers'
+  }
+  return hash
+}
+const route = ref(currentRoute())
+const section = computed(() => route.value === '#/providers' ? 'providers'
+  : /^#\/settings(?:\/|$)/.test(route.value) ? 'settings'
     : ['', '#', '#/'].includes(route.value) ? 'home' : 'missing')
-const nav = [{ key: 'home', href: '#/', label: '概览', icon: '◫' }, { key: 'markets', href: '#/markets', label: '合约市场', icon: '≋' },
-  { key: 'alerts', href: '#/alerts', label: '事件中心', icon: '◎' }, { key: 'settings', href: '#/settings', label: '设置', icon: '⚙' }]
-function updateRoute() { route.value = window.location.hash }
+const nav = [{ key: 'home', href: '#/', label: '概览', icon: '◫' },
+  { key: 'providers', href: '#/providers', label: '数据源', icon: '◈' }, { key: 'settings', href: '#/settings', label: '设置', icon: '⚙' }]
+function updateRoute() { route.value = currentRoute() }
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const health = ref<HealthResponse | null>(null)
 const error = ref('')
@@ -54,7 +55,6 @@ onUnmounted(() => { disposed = true; controller?.abort(); window.removeEventList
       <nav class="primary-nav" aria-label="主导航">
         <a v-for="item in nav" :key="item.key" :href="item.href" :class="{ active: section === item.key }" :aria-current="section === item.key ? 'page' : undefined"><span aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</a>
       </nav>
-      <div class="sidebar-bottom"><span class="tag">本地研究环境</span><p>Binance USDT 永续<br>仅监控 · 不自动交易</p><span class="mock-label">通知 · 按服务端配置</span></div>
     </aside>
     <div class="workspace-body">
       <header class="workspace-header">
@@ -71,12 +71,9 @@ onUnmounted(() => { disposed = true; controller?.abort(); window.removeEventList
       </header>
       <main class="page-content">
         <Dashboard v-if="section === 'home'" />
-        <template v-else-if="route === '#/markets'"><div class="page-heading"><div><p class="eyebrow">CONTRACT UNIVERSE</p><h1>合约市场</h1><p class="page-description">按需搜索全市场标的，首页只保留重点观察。</p></div><span class="tag">行情采集仅 BTC / ETH</span></div><InstrumentList /></template>
-        <KlineDetail v-else-if="selectedSymbol" :key="selectedSymbol" :symbol="selectedSymbol" />
-        <AlertCenter v-else-if="section === 'alerts'" />
+        <MarketProviders v-else-if="section === 'providers'" />
         <SettingsPage v-else-if="section === 'settings'" />
         <section v-else class="panel"><h1>页面不存在</h1><p class="note">该地址尚未提供功能。</p><a class="text-link" href="#/">返回概览 →</a></section>
-        <footer>仅供市场观察与研究 · 不包含自动下单或真实资金管理</footer>
       </main>
     </div>
   </div>

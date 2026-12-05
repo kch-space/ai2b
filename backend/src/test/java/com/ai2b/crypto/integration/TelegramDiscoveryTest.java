@@ -11,7 +11,6 @@ import java.util.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -35,7 +34,7 @@ class TelegramDiscoveryTest {
         when(http.request(endsWith("/getMe"), eq("POST"), isNull(), any(), eq(true)))
                 .thenReturn(mapper.readTree("{\"ok\":true,\"result\":{\"username\":\"test_bot\"}}"));
         updates("[]");
-        var controller = new IntegrationController(configs, clients, mock(JdbcTemplate.class),
+        var controller = new IntegrationController(configs, clients,
                 Clock.fixed(Instant.parse("2026-11-28T00:00:00Z"), ZoneOffset.UTC));
         mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new LocalAdminGuard()).build();
     }

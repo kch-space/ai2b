@@ -109,7 +109,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button v-if="!config && !loading" @click="load">重试读取</button>
     <template v-if="config">
-      <div class="integration-notice"><strong>{{ telegram ? '真实预警发送需启用开关' : 'AI 仅按需调用，不阻塞实时预警' }}</strong><p>{{ telegram ? '启用后仅发送新事件，保留 mock 记录。Telegram 不支持幂等键，网络超时等结果未知时进入人工核对，不盲目重试。' : '连接和回复测试使用已保存配置；事件分析会先确认，再将该事件证据发送给模型。模型输出不是交易建议。' }}</p></div>
+      <div class="integration-notice"><strong>{{ telegram ? 'Telegram 连接和发送测试' : 'AI 连接和回复测试' }}</strong><p>{{ telegram ? '当前支持手动测试消息，自动预警尚未接入。' : '连接和回复测试使用已保存配置，每次调用需确认。' }}</p></div>
       <div v-if="telegram" class="integration-notice telegram-setup">
         <strong>三步绑定 Telegram</strong>
         <ol><li>先输入并保存 Bot Token，Chat ID 可暂时留空，保持预警关闭。</li><li>点击“连接机器人”，打开机器人会话并发送 <code>/start</code>。</li><li>点击“从 /start 获取 Chat ID”，选择自己的会话，核对后保存。</li></ol>
@@ -117,14 +117,14 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
       </div>
       <form @submit.prevent="askSave">
         <fieldset :disabled="busy || loading" class="integration-fields">
-          <label v-if="!telegram" class="settings-check"><input v-model="enabled" type="checkbox" :aria-label="telegram ? '启用真实 Telegram 预警' : '允许手动 AI 事件分析'" />{{ telegram ? '启用真实 Telegram 预警' : '允许手动 AI 事件分析' }}</label>
+          <label v-if="!telegram" class="settings-check"><input v-model="enabled" type="checkbox" :aria-label="telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）'" />{{ telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）' }}</label>
           <div class="settings-field"><label :for="telegram ? 'telegram-token' : 'ai-key'">{{ telegram ? 'Bot Token' : 'API Key' }} <span class="field-badge">{{ config.secretConfigured ? '服务端已加密保存' : '尚未保存' }}</span></label><input :id="telegram ? 'telegram-token' : 'ai-key'" v-model="secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="500" :placeholder="config.secretConfigured ? '留空保留现有密钥，不回显明文' : '输入后加密保存在服务端'" /><small>密钥不存浏览器。输入新值替换；提交后或离开页面清空输入框。</small></div>
           <div v-if="telegram && !config.secretConfigured" class="test-actions"><button type="submit" class="primary-button">保存 Token，继续配置</button></div>
           <label class="settings-check"><input v-model="clearSecret" type="checkbox" />删除已保存密钥（需同时停用；输入新密钥则替换）</label>
           <template v-if="telegram">
             <div class="test-actions"><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button></div>
-            <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="先留空，发送 /start 后获取；也可手动填写" /><small>当前配置的接收人即自动通知白名单；修改接收人取消旧版本队列。</small></div>
-            <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />启用真实 Telegram 预警（保存后生效）</label>
+            <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="先留空，发送 /start 后获取；也可手动填写" /><small>测试消息发送至已保存的接收人。</small></div>
+            <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />保存自动通知偏好（功能待接入）</label>
             <div class="settings-field"><label for="minimum-severity">最低通知级别</label><select id="minimum-severity" v-model="settings.minimumSeverity"><option value="P0">仅 P0 · 紧急</option><option value="P1">P1 及以上</option></select></div>
             <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含价格窗口与触发证据</label>
           </template>

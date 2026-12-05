@@ -1,16 +1,14 @@
 # M1 · 5m 价格预警与通知
 
+> 历史文档。V7 已移除旧事件查询及通知历史表。以下内容记录退役前的接口与规则。
+
 [返回项目介绍](../README.md)
 
-更新日期：2026-11-28。固定价格规则、MOCK 与可选 Telegram 已实现；真实 MySQL V4/V5 及长期通知验收待完成。
+更新日期：2026-11-28。固定价格规则与可选 Telegram 已实现；真实 MySQL V4/V5 及长期通知验收待完成。
 
-## 范围与启动
+## 当前状态
 
-现有启动命令不变，已有库升级先备份，不重新建库。Flyway **V4** 新增：固定规则版本、实时 K 线标记、检测状态、事件/history、通知 outbox 与尝试审计表；不修改 V1–V3，不清理已有行情；V5 增加集成配置、Telegram 队列扩展与 AI 报告，见 [集成说明](INTEGRATIONS.md)。
-
-打开 `http://127.0.0.1:5173/#/alerts`，或从导航进入“事件中心”。支持活动/恢复筛选、每页 20 条、事件证据、转换历史、MOCK/Telegram 通知及尝试审计；每 10 秒刷新。规则为只读工程示例，不提供配置写接口。
-
-当前支持 BTCUSDT / ETHUSDT，默认检测开启：`market.alerts.enabled`；生产环境可用 `ALERTS_ENABLED=false` 停止检测与 worker，历史保留。仍仅监听本机，**未实现认证，不应直接开放公网**。
+旧 Binance 采集与价格规则已下线。事件中心保留旧事件、规则版本、证据和通知审计。以下规则口径为历史说明；Coinalyze 影子信号见数据源说明。
 
 ## 规则口径
 
@@ -25,7 +23,7 @@
 
 只有自动调度连续追上的新 K 线才与行情同事务写 `market_kline_live`。首次启动/进程重启后的第一次成功采集、手动同步、超过一个缺失分钟的追赶都按历史处理；重复历史记录不能再被提升为实时。
 
-检测还要求 6 个实时标记均在当前后端进程启动后写入。因此首次启动/重启、历史补齐后，需要至少 6 根新实时 K 线重新预热；不在重启时重播旧窗口。待发送 PENDING outbox 不依赖此预热，可从持久化队列恢复。MOCK 过期 PROCESSING 租约可回收；真实 Telegram 过期租约结果未知，进入 DEAD 待人工核对，不自动重发。
+检测还要求 6 个实时标记均在当前后端进程启动后写入。因此首次启动/重启、历史补齐后，需要至少 6 根新实时 K 线重新预热；不在重启时重播旧窗口。待发送 PENDING outbox 不依赖此预热，可从持久化队列恢复。Telegram 过期租约结果未知，进入 DEAD 待人工核对，不自动重发。
 
 以下情况输出 `UNKNOWN`：样本不足、缺口、未闭合、无效样本、非交易合约、陈旧数据、历史或预热。UNKNOWN **不开事件、不恢复事件、不产生通知**。恢复计数按已处理的相邻有效分钟判断；每分钟采集前短暂缺最新一根的轮询不会取消上一分钟的有效恢复结果，但跳过一个有效窗口会重新开始恢复计数。
 
@@ -39,35 +37,22 @@
 - OPEN / UPDATE / ESCALATE / REMIND / RESOLVE 写 history；应通知的 OPEN / ESCALATE / REMIND / RESOLVE 与 outbox **同一事务提交**。失败回滚后可重试，不留下半个事件。
 - RESOLVE 同事务清空 active fingerprint，之后新命中可创建另一个历史事件。
 
-## 通知：MOCK 与可选 Telegram
+## Telegram 通知
 
-MOCK worker 用行锁领取任务，提交租约后在事务外调用 mock 适配器。不会连接外部通知服务，不需要 token，不发送真实消息。
-
-状态为 `PENDING → PROCESSING → SIMULATED`；失败指数退避（5/10/20/40/80 秒），最多 5 次后 DEAD。30 秒租约到期可回收，lease token 防止旧 worker 覆盖新任务结果。每次失败、过期和模拟成功另存审计，成功后不抹去此前错误。
-
-`provider_message_id=mock:<outbox id>` 是稳定模拟编号，**SIMULATED 不能称为真实送达**。Telegram 按明确保存/启用配置接入，测试每次须确认；本阶段不提供 DEAD 人工重试接口。
-
-V5 已增加独立 Telegram worker：启用后，后续符合等级的应通知事件转换会新增 Telegram 队列；429 可重试，网络/超时/5xx 结果未知或真实租约过期进入 DEAD 待核对，改配置取消旧队列。
-
-| Telegram 配置状态 | 当前渠道摘要 | 后续通知行为 |
-| --- | --- | --- |
-| 未配置 / 已保存但关闭 | MOCK | 仅创建模拟记录 |
-| 已保存并启用 | MOCK+TELEGRAM | 保留 MOCK，并为符合配置的新通知增加 Telegram 队列 |
-| 再次关闭 / 修改配置 | 以当前启用状态为准 | 取消旧版本待处理 Telegram 任务，历史记录保留 |
-
-**配置真实 Telegram 不会自动隐藏、删除或停止 MOCK。** 目前没有 MOCK 隐藏/关闭选项；后续策略见 [路线图](ROADMAP.md)。Telegram SENT 仅表示服务商接受，不等于接收人已阅读。手动测试消息独立确认，不需要自动通知开关开启。
-
-事件详情可手动调用 AI 研究，报告通过 `/api/v1/integrations/ai/reports/{eventId}` 读取；AI 不参与规则或自动通知。密钥/启用/确认/可靠性边界见 [集成说明](INTEGRATIONS.md)。
+- Telegram worker 仍可处理既有 Telegram 队列。第三方影子信号尚未创建通知。
+- Telegram 关闭时渠道摘要为 `NONE`。
+- 旧 MOCK 行仅供历史查看，未完成的旧模拟任务停止处理。
+- Telegram `SENT` 表示服务商接受。429 按退避重试，发送结果未知时进入 DEAD 待核对。
 
 ## 只读 API
 
 | 接口 | 内容 |
 | --- | --- |
-| `GET /api/v1/alerts/rules` | 固定规则版本、各币检测状态、enabled、simulation |
-| `GET /api/v1/alerts/events?page=1&pageSize=20&status=ALL` | 分页事件与 channel/simulation 配置摘要；status 为 ALL / ACTIVE / RESOLVED；pageSize 1–100 |
+| `GET /api/v1/alerts/rules` | 固定规则版本、各币检测状态、enabled |
+| `GET /api/v1/alerts/events?page=1&pageSize=20&status=ALL` | 分页事件与 channel 配置摘要；status 为 ALL / ACTIVE / RESOLVED；pageSize 1–100 |
 | `GET /api/v1/alerts/events/{uuid}` | 事件、完整 history、MOCK/TELEGRAM 通知与尝试审计；不存在为 404 |
 
-事件使用 snake_case 数据字段（如 `rule_code`、`version_number`），`evidence` 为解析后的结构化证据；时间是 UTC ISO 字符串，前端按 Asia/Shanghai 展示。查询不会调用交易所或通知服务。`channel` / `simulation` 是当前配置摘要，不能证明某条历史通知已发送；实际结果应查看每条通知的渠道、状态与尝试审计。
+事件使用 snake_case 数据字段（如 `rule_code`、`version_number`），`evidence` 为解析后的结构化证据；时间是 UTC ISO 字符串，前端按 Asia/Shanghai 展示。查询不会调用交易所或通知服务。`channel` 是当前配置摘要，不能证明某条历史通知已发送；实际结果应查看每条通知的渠道、状态与尝试审计。
 
 ## 验证与未验证边界
 

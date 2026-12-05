@@ -58,11 +58,6 @@ public class IntegrationService {
             }
             jdbc.update("UPDATE integration_config SET version_number=version_number+1,enabled=?,settings_json=?,secret_ciphertext=?,updated_at=? WHERE kind=?",
                     update.enabled(),json(clean),cipher,Timestamp.from(clock.instant()),kind);
-            // Reconfiguration invalidates pending old-target tasks, rather than redirecting them.
-            if (kind.equals("TELEGRAM")) jdbc.update("""
-                    UPDATE notification_outbox SET status='CANCELLED',lease_token=NULL,lease_until=NULL,last_error='Configuration changed; old task cancelled'
-                    WHERE channel='TELEGRAM' AND status IN ('PENDING','PROCESSING')
-                    """);
             audit(kind,"SAVE","SUCCESS",update.enabled()?"Enabled by local user":"Saved disabled configuration");
             return view(kind);
         });

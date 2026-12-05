@@ -7,14 +7,7 @@ spring:
     driver-class-name: org.h2.Driver
 
 market:
-  instruments:
-    sync-enabled: false
-    cooldown-seconds: 0
-
-  klines:
-    enabled: false
-    cooldown-seconds: 0
-  metrics:
-    enabled: false
-  alerts:
-    enabled: false
+  providers:
+    coingecko-key: ""
+    coinalyze-key: ""
+    coinalyze-symbols: BTCUSDT_PERP.A,ETHUSDT_PERP.A
