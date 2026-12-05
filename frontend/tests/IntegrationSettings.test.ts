@@ -87,7 +87,10 @@ describe('server-backed integration settings', () => {
     vi.mocked(getIntegrations).mockResolvedValue(initial as Awaited<ReturnType<typeof getIntegrations>>)
     vi.mocked(saveIntegration).mockResolvedValue({ ...initial.telegram, kind: 'TELEGRAM', secretConfigured: true, version: 2 })
     wrapper = mount(IntegrationSettings, { props: { kind: 'telegram' } }); await flushPromises()
-    expect(wrapper.findAll('button').find(b => b.text() === '从 /start 获取 Chat ID')!.attributes('disabled')).toBeDefined()
+    const discover = wrapper.findAll('button').find(b => b.text() === '从 /start 获取 Chat ID')!
+    expect(discover.element.closest('details')).toBeNull()
+    expect(discover.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#chat-id').element.closest('details')).not.toBeNull()
     await wrapper.get('#telegram-token').setValue('123456789:abcdefghijklmnopqrstuvw')
     expect(wrapper.find('[data-testid="check-telegram"]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')

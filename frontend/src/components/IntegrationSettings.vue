@@ -137,14 +137,21 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
             <button type="button" :disabled="dirty" @click="pending = 'remove-key'">删除 API Key</button>
           </div>
           <template v-if="telegram">
-            <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="手动填写，或在下方查找" /></div>
+            <div class="integration-notice">
+              <strong>通过 /start 绑定接收人</strong>
+              <p v-if="!config.secretConfigured">请先保存 Bot Token，再获取 Chat ID。</p>
+              <p v-else>在机器人会话发送 <code>/start</code> 后，获取并选择 Chat ID。还没打开机器人？先获取一次，结果会提供机器人链接。群组请发送 <code>/start@机器人用户名</code>。</p>
+              <p v-if="settings.chatId">当前 Chat ID：{{ settings.chatId }}</p>
+              <div class="test-actions">
+                <button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button>
+              </div>
+            </div>
             <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />启用实时信号 Telegram 通知</label>
             <details class="integration-audit">
-              <summary>绑定辅助与更多选项</summary>
-              <p class="note">保存 Token 后，打开机器人会话发送 <code>/start</code>，再获取 Chat ID。群组发送 <code>/start@机器人用户名</code>。</p>
+              <summary>手动绑定与更多选项</summary>
+              <div class="settings-field"><label for="chat-id">手动填写接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" /></div>
               <div class="test-actions">
                 <button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('connect')">连接机器人</button>
-                <button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button>
               </div>
               <div class="settings-field"><label for="minimum-severity">最低通知级别</label><select id="minimum-severity" v-model="settings.minimumSeverity"><option value="P0">仅 P0 · 紧急</option><option value="P1">P1 及以上</option></select></div>
               <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含成交量倍数与 OI 变化</label>
