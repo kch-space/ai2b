@@ -49,7 +49,10 @@ const coveredAssets = computed(() => [...new Set(markets.value.map(market => mar
 const scanHits = computed(() => signals.value.filter(signal => signal.outcome === 'MATCH').length)
 const scanUnknown = computed(() => signals.value.filter(signal => signal.outcome === 'UNKNOWN').length)
 
-const rows = computed(() => (active.value?.snapshot?.data ?? []) as Series[])
+const rows = computed(() => {
+  const snapshots = new Map(((active.value?.snapshot?.data ?? []) as Series[]).map(series => [series.symbol, series]))
+  return symbols.value.map(symbol => ({ symbol, series: snapshots.get(symbol) }))
+})
 const formatTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' })
 function time(value?: string | number | null) {
   if (value == null) return '—'
@@ -58,9 +61,16 @@ function time(value?: string | number | null) {
 }
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setInterval> | undefined
+let savedScanRevision = 0
+
+function updateScanSymbols(enabledSymbols: string[]) {
+  savedScanRevision++
+  symbols.value = enabledSymbols
+}
 
 async function refresh() {
   if (loading.value) return
+  const scanRevision = savedScanRevision
   const request = new AbortController()
   controller = request
   const timeout = setTimeout(() => request.abort(), 5000)
@@ -70,7 +80,11 @@ async function refresh() {
     const response = await panelFetch(props.overview ? '/api/v1/market-providers?summary=true' : '/api/v1/market-providers', { signal: request.signal, cache: 'no-store' })
     if (!response.ok) throw new Error()
     const result = await response.json() as { feeds: Feed[]; symbols: string[]; signals: Signal[] }
-    if (controller === request) { feeds.value = result.feeds; symbols.value = result.symbols; signals.value = result.signals }
+    if (controller === request) {
+      feeds.value = result.feeds
+      if (scanRevision === savedScanRevision) symbols.value = result.symbols
+      signals.value = result.signals
+    }
   } catch {
     if (controller === request) error.value = '暂时无法读取数据源状态。'
   } finally {
@@ -98,7 +112,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
     </p>
     <a v-if="overview" class="text-link" href="#/providers">查看配置方式 →</a>
   </section>
-  <ScanRange v-if="!overview && feeds.length" :signals="signals" />
+  <ScanRange v-if="!overview && feeds.length" :signals="signals" @saved="updateScanSymbols" />
   <section v-if="!overview && configured" class="panel">
     <h2>采集状态</h2>
     <div class="provider-table"><table>
@@ -150,23 +164,27 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
         <option v-for="feed in feeds.filter(item => item.id.endsWith('-history'))" :key="feed.id" :value="feed.id">{{ headings[feed.id] }}</option>
       </select>
     </label>
-    <p v-if="!rows.length" class="note">暂无该指标快照。</p>
-    <details v-for="series in rows" :key="series.symbol">
-      <summary>{{ series.symbol }} · {{ series.history.length }}/288 点 · 缺 {{ series.missingPoints }} 点</summary>
-      <div class="provider-table"><table>
-        <thead><tr><th>时间（UTC+8）</th>
-          <template v-if="selected === 'ohlcv-history'"><th>开</th><th>高</th><th>低</th><th>收</th><th>成交量</th><th>主动买入量</th></template>
-          <template v-else-if="selected === 'liquidation-history'"><th>多头爆仓</th><th>空头爆仓</th></template>
-          <th v-else-if="selected === 'long-short-ratio-history'">多空比</th><th v-else>收盘值</th>
-        </tr></thead>
-        <tbody><tr v-for="point in series.history.slice(-24).reverse()" :key="point.t">
-          <td>{{ time(point.t * 1000) }}</td>
-          <template v-if="selected === 'ohlcv-history'"><td>{{ point.o }}</td><td>{{ point.h }}</td><td>{{ point.l }}</td><td>{{ point.c }}</td><td>{{ point.v }}</td><td>{{ point.bv ?? '—' }}</td></template>
-          <template v-else-if="selected === 'liquidation-history'"><td>{{ point.l }}</td><td>{{ point.s }}</td></template>
-          <td v-else>{{ point.r ?? point.c }}</td>
-        </tr></tbody>
-      </table></div>
-    </details>
+    <p v-if="active?.snapshot" class="note">最近成功快照（UTC+8）{{ time(active.snapshot.collectedAt) }}</p>
+    <p v-if="!rows.length" class="note">当前没有启用的扫描合约。</p>
+    <template v-for="{ symbol, series } in rows" :key="symbol">
+      <p v-if="!series" class="note">{{ symbol }} · 暂无该指标样本</p>
+      <details v-else>
+        <summary>{{ symbol }} · {{ series.history.length }}/288 点 · 缺 {{ series.missingPoints }} 点</summary>
+        <div class="provider-table"><table>
+          <thead><tr><th>时间（UTC+8）</th>
+            <template v-if="selected === 'ohlcv-history'"><th>开</th><th>高</th><th>低</th><th>收</th><th>成交量</th><th>主动买入量</th></template>
+            <template v-else-if="selected === 'liquidation-history'"><th>多头爆仓</th><th>空头爆仓</th></template>
+            <th v-else-if="selected === 'long-short-ratio-history'">多空比</th><th v-else>收盘值</th>
+          </tr></thead>
+          <tbody><tr v-for="point in series.history.slice(-24).reverse()" :key="point.t">
+            <td>{{ time(point.t * 1000) }}</td>
+            <template v-if="selected === 'ohlcv-history'"><td>{{ point.o }}</td><td>{{ point.h }}</td><td>{{ point.l }}</td><td>{{ point.c }}</td><td>{{ point.v }}</td><td>{{ point.bv ?? '—' }}</td></template>
+            <template v-else-if="selected === 'liquidation-history'"><td>{{ point.l }}</td><td>{{ point.s }}</td></template>
+            <td v-else>{{ point.r ?? point.c }}</td>
+          </tr></tbody>
+        </table></div>
+      </details>
+    </template>
   </section>
 </template>
 

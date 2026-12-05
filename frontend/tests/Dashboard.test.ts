@@ -72,6 +72,40 @@ describe('third-party dashboard', () => {
     expect(history?.text()).toContain('等待采集')
   })
 
+  it('updates sampling as soon as the scan list is saved, even when the snapshot still contains old markets', async () => {
+    const oldSymbol = 'ETHUSDT_PERP.A'
+    const nextSymbol = 'BTWUSDT_PERP.A'
+    const entries = [signal.symbol, oldSymbol, nextSymbol].map(symbol => ({
+      symbol, enabled: true, market: null, lastCompleteWindow: null,
+    }))
+    const fetch = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/scan')) {
+        if (options.method === 'PUT') return Response.json({ version: 2, limit: 16,
+          entries: entries.map(entry => ({ ...entry, enabled: entry.symbol !== oldSymbol })) })
+        return Response.json({ version: 1, limit: 16, entries })
+      }
+      return Response.json({
+        symbols: entries.map(entry => entry.symbol),
+        signals: [signal],
+        feeds: [feed('ohlcv-history', 'Coinalyze', 'OK', { collectedAt,
+          data: [signal.symbol, oldSymbol].map(symbol => ({ symbol, missingPoints: 288, history: [] })) })],
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(MarketProviders)
+    wrappers.push(wrapper)
+    await flushPromises()
+    const samples = wrapper.findAll('section').find(section => section.find('h2').text() === '永续合约采样')!
+    expect(samples.text()).toContain(`${oldSymbol} · 0/288`)
+    expect(samples.text()).toContain(`${nextSymbol} · 暂无该指标样本`)
+    await wrapper.get(`input[aria-label="启用 ${oldSymbol}"]`).setValue(false)
+    await wrapper.findAll('button').find(button => button.text() === '保存扫描范围')!.trigger('click')
+    await flushPromises()
+    expect(samples.text()).not.toContain(oldSymbol)
+    expect(samples.text()).toContain('扫描标的（2 个合约）')
+    expect(samples.text()).toContain(`${nextSymbol} · 暂无该指标样本`)
+  })
+
   it('refreshes the overview every 30 seconds', async () => {
     vi.useFakeTimers()
     const fetch = mockFeeds([])

@@ -8,6 +8,7 @@ type ScanConfig = { version: number; limit: number; entries: Entry[] }
 type Signal = { symbol: string; outcome: string; windowStart: string }
 
 const props = defineProps<{ signals: Signal[] }>()
+const emit = defineEmits<{ saved: [symbols: string[]] }>()
 const path = '/api/v1/market-providers/scan'
 const saved = ref<ScanConfig | null>(null)
 const entries = ref<Entry[]>([])
@@ -122,6 +123,7 @@ function save() {
     }, signal)
     if (!signal.aborted) {
       apply(refreshed)
+      emit('saved', refreshed.entries.filter(entry => entry.enabled).map(entry => entry.symbol))
       notice.value = '扫描名单已保存，从下一轮采集生效。'
     }
   })
