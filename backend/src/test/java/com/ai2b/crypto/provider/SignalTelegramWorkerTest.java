@@ -103,6 +103,58 @@ class SignalTelegramWorkerTest {
         verify(clients, never()).telegramSend(any(), anyString(), anyString());
     }
 
+    @Test
+    void temporaryThresholdQueuesOnlyOneNewWindowThroughTheRealOutbox() {
+        configure(true, "P1");
+        var test = new NotificationTest();
+        var thresholds = testThresholds();
+        test.arm(thresholds, NOW, history.notificationTestConfigVersion());
+        test.evaluate(List.of(testCandidate(NOW)), NOW, history);
+        assertThat(count()).isZero();
+
+        Instant next = NOW.plusSeconds(300);
+        var signal = testCandidate(next);
+        history.record(List.of(signal), next);
+        test.evaluate(List.of(signal), next, history);
+        test.evaluate(List.of(testCandidate(next.plusSeconds(300))), next.plusSeconds(300), history);
+        assertThat(test.read(next).state()).isEqualTo("QUEUED");
+        assertThat(count()).isEqualTo(1);
+        when(clients.telegramSend(any(), eq("-123"), contains("Telegram 通知测试"))).thenReturn("telegram:55");
+        worker(next).runOnce();
+        verify(clients, times(1)).telegramSend(any(), eq("-123"), contains("Telegram 通知测试"));
+        var delivery = history.page(SYMBOL, "MATCH", next.minusSeconds(600), next, 1, 30).items().getFirst();
+        assertThat(delivery.signal().ruleVersion()).isEqualTo(NotificationTest.RULE_VERSION);
+        assertThat(delivery.delivery().messageId()).isEqualTo("telegram:55");
+        assertThat(history.page(SYMBOL, "NO_MATCH", next.minusSeconds(600), next, 1, 30).total()).isEqualTo(1);
+    }
+
+    @Test
+    void temporaryThresholdExpiresAndNeverUsesChangedTelegramSettings() {
+        configure(true, "P1");
+        var test = new NotificationTest();
+        test.arm(testThresholds(), NOW, history.notificationTestConfigVersion());
+        Instant expiry = NOW.plusSeconds(1800);
+        test.evaluate(List.of(testCandidate(expiry)), expiry, history);
+        assertThat(test.read(expiry).state()).isEqualTo("EXPIRED");
+
+        test.arm(testThresholds(), expiry, history.notificationTestConfigVersion());
+        configure(true, "P1");
+        Instant next = expiry.plusSeconds(300);
+        test.evaluate(List.of(testCandidate(next)), next, history);
+        assertThat(test.read(next).state()).isEqualTo("SKIPPED");
+        assertThat(count()).isZero();
+    }
+
+    private NotificationTest.Thresholds testThresholds() {
+        return new NotificationTest.Thresholds(SYMBOL, new java.math.BigDecimal("0.5"), new java.math.BigDecimal("0.1"));
+    }
+
+    private ProviderSignal testCandidate(Instant now) {
+        return new ProviderSignal(SYMBOL, "NO_MATCH", Instant.ofEpochSecond(ProviderSignal.latestClosedWindow(now)),
+                "0.6", "0.002", ProviderSignal.RULE_VERSION, "COMPLETE",
+                new ProviderSignal.Evidence("6", java.util.Collections.nCopies(12, "10"), "1000", "1002"));
+    }
+
     private void configure(boolean enabled, String severity) {
         integrations.save("TELEGRAM", new IntegrationService.Update(integrations.config("TELEGRAM").version(),
                 enabled, Map.of("chatId", "-123", "minimumSeverity", severity, "includeEvidence", true), TOKEN, false));

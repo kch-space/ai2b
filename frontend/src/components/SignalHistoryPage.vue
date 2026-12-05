@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { panelFetch } from '../api/session'
 import SignalAnalysis from './SignalAnalysis.vue'
+import NotificationTestPanel from './NotificationTestPanel.vue'
 
 type Signal = {
   symbol: string; outcome: 'MATCH' | 'NO_MATCH' | 'UNKNOWN'; windowStart: string
@@ -12,6 +13,7 @@ type Delivery = { status: string; attempts: number; updatedAt: string; messageId
 type Entry = { signal: Signal; evaluatedAt: string | null; delivery: Delivery | null }
 type HistoryPage = { items: Entry[]; total: number; symbols: string[] }
 const mode = ref<'history' | 'replay'>('history')
+const notificationTestOpen = ref(false)
 const symbol = ref('')
 const outcome = ref('')
 const hours = ref(24)
@@ -31,6 +33,7 @@ const deliveryDetails: Record<string, string> = {
   DELIVERY_UNKNOWN: '未收到确定的发送结果', LEASE_EXPIRED: '发送过程中断，结果未知',
 }
 const reasons: Record<string, string> = {
+  NOTIFICATION_TEST: '限时阈值测试已入队',
   COMPLETE: '样本完整', MISSING_VOLUME_BASELINE: '缺少连续成交量基线',
   MISSING_ALIGNED_SAMPLE: '缺少当前 K 线或对齐的持仓量', INVALID_BASELINE: '基线无有效成交量或持仓量',
 }
@@ -109,6 +112,10 @@ onUnmounted(() => {
     <div><h1>放量与 OI 信号</h1><p class="page-description">Coinalyze · 闭合 5 分钟窗口</p></div>
     <button :disabled="loading" @click="load">{{ mode === 'history' ? '刷新记录' : '重新回放' }}</button>
   </div>
+  <details class="panel" @toggle="notificationTestOpen = ($event.currentTarget as HTMLDetailsElement).open">
+    <summary>Telegram 限时通知测试</summary>
+    <NotificationTestPanel v-if="notificationTestOpen" @queued="load" />
+  </details>
   <section class="panel signal-panel">
     <div class="signal-actions">
       <button :aria-pressed="mode === 'history'" @click="selectMode('history')">采集记录</button>
@@ -129,7 +136,7 @@ onUnmounted(() => {
         <table>
           <thead><tr><th>窗口起点（UTC+8）</th><th>合约</th><th>规则</th><th>判定</th><th>成交量倍数</th><th>OI 变化（%）</th><th v-if="mode === 'history'">Telegram</th><th>证据</th></tr></thead>
           <tbody><tr v-for="{ signal, evaluatedAt, delivery } in entries" :key="`${signal.symbol}:${signal.ruleVersion}:${signal.windowStart}`">
-            <td>{{ time(signal.windowStart) }}</td><td>{{ signal.symbol }}</td><td>v{{ signal.ruleVersion }}</td>
+            <td>{{ time(signal.windowStart) }}</td><td>{{ signal.symbol }}</td><td>{{ signal.ruleVersion === 0 ? '通知测试' : `v${signal.ruleVersion}` }}</td>
             <td :class="{ success: signal.outcome === 'MATCH', warning: signal.outcome === 'UNKNOWN' }">{{ statuses[signal.outcome] }}</td>
             <td>{{ numeric(signal.relativeVolume) }}</td><td>{{ numeric(signal.oiChangeRatio, 100) }}</td>
             <td v-if="mode === 'history'" :class="{ success: delivery?.status === 'SENT', warning: delivery?.status === 'UNKNOWN' }">
@@ -152,7 +159,7 @@ onUnmounted(() => {
                 <p>前一期 OI（USD）{{ signal.evidence.previousOiUsd }}</p>
                 <p>当期 OI（USD）{{ signal.evidence.latestOiUsd }}</p>
               </template>
-              <SignalAnalysis v-if="mode === 'history' && signal.evidence && signal.outcome !== 'UNKNOWN'"
+              <SignalAnalysis v-if="mode === 'history' && signal.ruleVersion !== 0 && signal.evidence && signal.outcome !== 'UNKNOWN'"
                 :symbol="signal.symbol" :rule-version="signal.ruleVersion" :window-start="signal.windowStart" />
             </details></td>
           </tr></tbody>

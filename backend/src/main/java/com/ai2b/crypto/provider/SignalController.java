@@ -5,10 +5,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+
+import com.ai2b.crypto.integration.IntegrationException;
+import org.springframework.http.ResponseEntity;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,4 +54,30 @@ class SignalController {
                 .sorted(Comparator.comparing(ProviderSignal::windowStart).reversed().thenComparing(ProviderSignal::symbol))
                 .toList();
     }
+
+    @GetMapping("/notification-test")
+    NotificationTest.View notificationTest() {
+        return providers.notificationTest();
+    }
+
+    @PostMapping("/notification-test/preview")
+    NotificationTest.Preview previewNotificationTest(@RequestBody NotificationTest.Thresholds thresholds) {
+        return providers.previewNotificationTest(thresholds);
+    }
+
+    @PostMapping("/notification-test")
+    NotificationTest.Status armNotificationTest(@RequestBody NotificationTest.Thresholds thresholds) {
+        return providers.armNotificationTest(thresholds);
+    }
+
+    @DeleteMapping("/notification-test")
+    NotificationTest.View cancelNotificationTest() {
+        return providers.cancelNotificationTest();
+    }
+
+    @ExceptionHandler(IntegrationException.class)
+    ResponseEntity<Map<String, String>> integrationError(IntegrationException error) {
+        return ResponseEntity.status(error.status).body(Map.of("message", error.getMessage()));
+    }
+
 }

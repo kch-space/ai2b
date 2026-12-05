@@ -32,11 +32,33 @@ public class SignalHistory {
 
     @Transactional
     public void record(List<ProviderSignal> signals, Instant evaluatedAt) {
-        if (signals.isEmpty()) return;
+        recordSignals(signals, evaluatedAt, null);
+    }
+
+    @Transactional
+    public boolean recordNotificationTest(ProviderSignal signal, Instant evaluatedAt, long configVersion) {
+        return recordSignals(List.of(signal), evaluatedAt, configVersion) == 1;
+    }
+
+    long notificationTestConfigVersion() {
+        var config = integrations.config("TELEGRAM");
+        if (!telegramReady(config)) throw new IntegrationException(409, "请先启用 Telegram 实时通知并选择 P1 及以上");
+        return config.version();
+    }
+
+    private static boolean telegramReady(IntegrationService.Config config) {
+        return config != null && config.enabled() && config.hasSecret()
+                && "P1".equals(config.settings().get("minimumSeverity"))
+                && !IntegrationService.text(config.settings(), "chatId").isEmpty();
+    }
+
+    private int recordSignals(List<ProviderSignal> signals, Instant evaluatedAt, Long testConfigVersion) {
+        if (signals.isEmpty()) return 0;
         String ingestId = UUID.randomUUID().toString();
         long now = evaluatedAt.getEpochSecond();
         boolean hasFreshMatch = signals.stream().anyMatch(signal -> freshMatch(signal, evaluatedAt));
         var config = hasFreshMatch ? integrations.lockTelegramConfig() : null;
+        if (testConfigVersion != null && (!telegramReady(config) || config.version() != testConfigVersion)) return 0;
         var rows = signals.stream().map(signal -> new Object[] {signal.symbol(), signal.ruleVersion(),
                 signal.windowStart().getEpochSecond(), signal.outcome(), now, encode(signal), ingestId}).toList();
         jdbc.batchUpdate("""
@@ -44,11 +66,11 @@ public class SignalHistory {
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE evaluated_epoch = market_signal_history.evaluated_epoch
                 """, rows);
-        if (config == null || !config.enabled() || !config.hasSecret()
-                || !"P1".equals(config.settings().get("minimumSeverity"))) return;
+        if (!telegramReady(config)) return 0;
+        int queued = 0;
         for (ProviderSignal signal : signals) {
             if (!freshMatch(signal, evaluatedAt)) continue;
-            jdbc.update("""
+            queued += jdbc.update("""
                     INSERT INTO signal_telegram_outbox (symbol, rule_version, window_epoch, config_version,
                         message_text, status, next_attempt_epoch, updated_epoch)
                     SELECT symbol, rule_version, window_epoch, ?, ?, 'PENDING', ?, ?
@@ -57,6 +79,7 @@ public class SignalHistory {
                     """, config.version(), telegramMessage(signal, config), now, now, signal.symbol(),
                     signal.ruleVersion(), signal.windowStart().getEpochSecond(), ingestId);
         }
+        return queued;
     }
 
     private boolean freshMatch(ProviderSignal signal, Instant evaluatedAt) {
@@ -65,8 +88,10 @@ public class SignalHistory {
     }
 
     private String telegramMessage(ProviderSignal signal, IntegrationService.Config config) {
-        String message = "ai2b · P1 放量与 OI 异动\n" + signal.symbol()
-                + " · 规则 v" + signal.ruleVersion() + "\n窗口起点（UTC）" + signal.windowStart();
+        boolean test = signal.ruleVersion() == NotificationTest.RULE_VERSION;
+        String title = test ? "ai2b · Telegram 通知测试\n" : "ai2b · P1 放量与 OI 异动\n";
+        String message = title + signal.symbol()
+                + (test ? " · 限时测试" : " · 规则 v" + signal.ruleVersion()) + "\n窗口起点（UTC）" + signal.windowStart();
         if (!Boolean.TRUE.equals(config.settings().get("includeEvidence"))) return message;
         return message + "\n成交量倍数 " + signal.relativeVolume() + "×\nOI 变化 "
                 + new BigDecimal(signal.oiChangeRatio()).movePointRight(2).stripTrailingZeros().toPlainString() + "%";
@@ -108,7 +133,7 @@ public class SignalHistory {
 
     public String analysisEvidence(String symbol, int ruleVersion, Instant windowStart) {
         if (symbol == null || symbol.isBlank() || symbol.length() > 80 || ruleVersion < 1
-                || windowStart == null || windowStart.getNano() != 0) {
+                || windowStart == null || windowStart.getNano() != 0 || ruleVersion == NotificationTest.RULE_VERSION) {
             throw new IntegrationException(400, "无效的信号标识");
         }
         ProviderSignal signal = jdbc.query("""

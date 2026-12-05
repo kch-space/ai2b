@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import com.ai2b.crypto.integration.IntegrationException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -49,6 +50,7 @@ class ProviderService {
     private final String geckoKey;
     private final String coinalyzeKey;
     private final ScanWatchlist watchlist;
+    private final NotificationTest notificationTest = new NotificationTest();
     private final Map<String, Attempt> attempts = new ConcurrentHashMap<>();
     private Instant coinalyzePausedUntil = Instant.EPOCH;
     private final ArrayDeque<ProviderUsage> recentCoinalyzeRequests = new ArrayDeque<>();
@@ -114,7 +116,10 @@ class ProviderService {
                     collectHistory(coverage, symbols, List.of(CANDLES, OPEN_INTEREST), window);
                 }
             }
-            signalHistory.record(evaluateWindows(symbols, window, window), clock.instant());
+            var signals = evaluateWindows(symbols, window, window);
+            var evaluatedAt = clock.instant();
+            signalHistory.record(signals, evaluatedAt);
+            if (window == ProviderSignal.latestClosedWindow(evaluatedAt)) notificationTest.evaluate(signals, evaluatedAt, signalHistory);
         } finally {
             coreFinishedAt = clock.instant();
         }
@@ -294,6 +299,31 @@ class ProviderService {
         Snapshot oi = load(OPEN_INTEREST);
         return ProviderSignal.evaluateWindows(symbols, candles == null ? null : candles.data(),
                 oi == null ? null : oi.data(), start, end);
+    }
+
+    NotificationTest.View notificationTest() {
+        return new NotificationTest.View(watchlist.read().enabledSymbols(), notificationTest.read(clock.instant()));
+    }
+
+    NotificationTest.Preview previewNotificationTest(NotificationTest.Thresholds thresholds) {
+        thresholds.validate(watchlist.read().enabledSymbols());
+        long end = ProviderSignal.latestClosedWindow(clock.instant());
+        var signals = evaluateWindows(List.of(thresholds.symbol()), end - 287L * ProviderSignal.BAR_SECONDS, end);
+        return new NotificationTest.Preview(thresholds, signals.stream().filter(signal -> !signal.outcome().equals("UNKNOWN")).count(),
+                signals.stream().filter(thresholds::matches).count());
+    }
+
+    NotificationTest.Status armNotificationTest(NotificationTest.Thresholds thresholds) {
+        var preview = previewNotificationTest(thresholds);
+        if (preview.matches() == 0) {
+            throw new IntegrationException(409, "当前快照下测试阈值没有额外命中，请调整后预览");
+        }
+        return notificationTest.arm(thresholds, clock.instant(), signalHistory.notificationTestConfigVersion());
+    }
+
+    NotificationTest.View cancelNotificationTest() {
+        notificationTest.cancel(clock.instant());
+        return notificationTest();
     }
 
     List<ProviderSignal> replay() {
