@@ -33,3 +33,44 @@ it('shows stored evidence, applies history filters and separates the replay summ
     wrapper.unmount()
   }
 })
+
+it('confirms the provider before sending a stored signal and renders the reply as text', async () => {
+  const signal = {
+    symbol: 'BTC-PERP', outcome: 'MATCH', windowStart: '2026-12-05T07:55:00Z', ruleVersion: 1,
+    relativeVolume: '2.5', oiChangeRatio: '0.06', reason: 'COMPLETE',
+    evidence: { volume: '25', baselineVolumes: [], previousOiUsd: '100', latestOiUsd: '106' },
+  }
+  const fetch = vi.fn(async (path: string, _options?: RequestInit) => {
+    if (path.endsWith('/signal-analysis')) {
+      return Response.json({ model: 'test-model', reply: '<img src=x>放量 2.5 倍', generatedAt: signal.windowStart })
+    }
+    if (path.endsWith('/integrations')) {
+      return Response.json({
+        ai: { kind: 'AI', version: 2, enabled: true, secretConfigured: true,
+          settings: { model: 'test-model', baseUrl: 'https://model.example/v1' } },
+        telegram: { kind: 'TELEGRAM', version: 0, enabled: false, secretConfigured: false, settings: {} },
+      })
+    }
+    return Response.json({ items: [{ signal, evaluatedAt: signal.windowStart, delivery: null }], total: 1, symbols: [signal.symbol] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(SignalHistoryPage)
+  const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!
+  try {
+    await flushPromises()
+    await button('生成 AI 分析').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('https://model.example/v1')
+    expect(fetch.mock.calls.some(([path]) => path.endsWith('/signal-analysis'))).toBe(false)
+    await button('确认调用').trigger('click')
+    await flushPromises()
+    const request = fetch.mock.calls.find(([path]) => path.endsWith('/signal-analysis'))
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      symbol: signal.symbol, ruleVersion: 1, windowStart: signal.windowStart, confirmed: true, version: 2,
+    })
+    expect(wrapper.get('.ai-reply').text()).toBe('<img src=x>放量 2.5 倍')
+    expect(wrapper.find('.ai-reply img').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})

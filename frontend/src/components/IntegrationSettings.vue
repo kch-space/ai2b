@@ -61,7 +61,7 @@ function askTest(action: string) { if (config.value?.secretConfigured && !dirty.
 const confirmation = computed(() => {
   if (pending.value === 'remove-key') return telegram.value
     ? '删除 Bot Token 会关闭 Telegram 通知。确认删除？'
-    : '删除后，重新保存 API Key 才能测试连接和回复。确认删除？'
+    : '删除后会关闭 AI 信号分析。确认删除？'
   if (pending.value === 'save') {
     if (!telegram.value) return '保存 AI 模型配置和输入的新密钥。确认保存？'
     if (enabled.value) return `保存后启用真实 Telegram 预警，后续符合通知级别的实时命中会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
@@ -82,7 +82,7 @@ async function execute() {
       const removing = action === 'remove-key'
       const saved = await saveIntegration(props.kind, {
         version: config.value.version,
-        enabled: !removing && telegram.value && enabled.value,
+        enabled: !removing && enabled.value,
         settings: removing ? config.value.settings : settings.value,
         ...(!removing && secret.value.trim() ? { secret: secret.value.trim() } : {}),
         clearSecret: removing,
@@ -122,7 +122,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
 </script>
 <template>
   <section class="panel settings-card">
-    <div class="section-heading"><div><h2>{{ title }}</h2><p class="note">{{ telegram ? '服务端配置 · 默认关闭 · 真实测试需明确确认' : '使用已保存的模型配置进行连接和回复测试' }}</p></div><div class="test-actions"><button :disabled="busy || loading || dirty" @click="load">刷新配置</button><span class="quality-pill" :class="{ good: telegram ? config?.enabled : config?.secretConfigured }">{{ config ? (telegram ? (config.enabled ? '已启用' : '未启用') : (config.secretConfigured ? '已配置密钥' : '待配置密钥')) : '读取中' }}</span></div></div>
+    <div class="section-heading"><div><h2>{{ title }}</h2><p class="note">{{ telegram ? '服务端配置 · 默认关闭 · 真实测试需明确确认' : '模型配置用于连接测试和手动信号分析' }}</p></div><div class="test-actions"><button :disabled="busy || loading || dirty" @click="load">刷新配置</button><span class="quality-pill" :class="{ good: telegram ? config?.enabled : config?.secretConfigured }">{{ config ? (telegram ? (config.enabled ? '已启用' : '未启用') : (config.secretConfigured ? '已配置密钥' : '待配置密钥')) : '读取中' }}</span></div></div>
     <p v-if="loading" role="status">正在读取服务端配置…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button v-if="!config && !loading" @click="load">重试读取</button>
@@ -164,6 +164,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
             <div class="settings-field"><label for="ai-url">Base URL</label><input id="ai-url" v-model="settings.baseUrl" type="url" maxlength="500" autocomplete="off" /><small>公网服务使用 HTTPS，回环地址也支持 HTTP。</small></div>
             <div class="settings-field"><label for="ai-model">模型 ID</label><input id="ai-model" v-model="settings.model" maxlength="128" autocomplete="off" placeholder="填写实际 model ID" /></div>
             <div class="settings-field-grid"><div class="settings-field"><label for="ai-temperature">Temperature</label><input id="ai-temperature" v-model="settings.temperature" type="number" min="0" max="2" step="0.1" /></div><div class="settings-field"><label for="ai-tokens">Max tokens</label><input id="ai-tokens" v-model="settings.maxTokens" type="number" min="1" max="32768" /></div></div>
+            <label class="settings-check"><input v-model="enabled" type="checkbox" />启用手动 AI 信号分析</label>
           </template>
           <div v-if="!telegram" class="test-box"><h3>配置检查与真实测试</h3><p class="note">测试使用服务端已保存版本。修改后请先保存，再测试；一次请求后至少间隔 10 秒。</p><div class="test-actions"><button type="button" data-testid="check-ai" @click="validate">校验模型参数</button><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('connect')">连接测试</button><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('reply')">测试模型回复</button></div><ul v-if="localErrors.length" role="alert" class="validation-errors"><li v-for="e in localErrors" :key="e">{{ e }}</li></ul></div>
           <div class="settings-actions"><span class="muted">{{ dirty ? '有未保存修改' : `服务端版本 v${config.version}` }}</span><div class="test-actions"><button v-if="telegram" type="button" :disabled="dirty || !config.secretConfigured || !config.settings.chatId" @click="askTest('send')">发送测试消息</button><button type="submit" class="primary-button">{{ busy ? '处理中…' : '保存服务端配置' }}</button></div></div>

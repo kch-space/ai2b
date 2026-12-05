@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { panelFetch } from '../api/session'
+import SignalAnalysis from './SignalAnalysis.vue'
 
 type Signal = {
   symbol: string; outcome: 'MATCH' | 'NO_MATCH' | 'UNKNOWN'; windowStart: string
@@ -151,6 +152,8 @@ onUnmounted(() => {
                 <p>前一期 OI（USD）{{ signal.evidence.previousOiUsd }}</p>
                 <p>当期 OI（USD）{{ signal.evidence.latestOiUsd }}</p>
               </template>
+              <SignalAnalysis v-if="mode === 'history' && signal.evidence && signal.outcome !== 'UNKNOWN'"
+                :symbol="signal.symbol" :rule-version="signal.ruleVersion" :window-start="signal.windowStart" />
             </details></td>
           </tr></tbody>
         </table>

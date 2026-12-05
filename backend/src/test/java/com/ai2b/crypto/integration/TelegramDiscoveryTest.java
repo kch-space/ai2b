@@ -35,7 +35,7 @@ class TelegramDiscoveryTest {
                 .thenReturn(mapper.readTree("{\"ok\":true,\"result\":{\"username\":\"test_bot\"}}"));
         updates("[]");
         var controller = new IntegrationController(configs, clients,
-                Clock.fixed(Instant.parse("2026-11-28T00:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-11-28T00:00:00Z"), ZoneOffset.UTC), null);
         mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new IntegrationWriteGuard()).build();
     }
 

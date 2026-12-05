@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.ai2b.crypto.integration.IntegrationException;
 import com.ai2b.crypto.integration.IntegrationService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-class SignalHistory {
+public class SignalHistory {
     record Delivery(String status, int attempts, Instant updatedAt, String messageId, String detail) {}
     record Entry(ProviderSignal signal, Instant evaluatedAt, Delivery delivery) {}
     record Page(List<Entry> items, long total, List<String> symbols) {}
@@ -103,6 +104,23 @@ class SignalHistory {
                 }, args.toArray());
         var symbols = jdbc.queryForList("SELECT DISTINCT symbol FROM market_signal_history ORDER BY symbol", String.class);
         return new Page(items, total, symbols);
+    }
+
+    public String analysisEvidence(String symbol, int ruleVersion, Instant windowStart) {
+        if (symbol == null || symbol.isBlank() || symbol.length() > 80 || ruleVersion < 1
+                || windowStart == null || windowStart.getNano() != 0) {
+            throw new IntegrationException(400, "无效的信号标识");
+        }
+        ProviderSignal signal = jdbc.query("""
+                SELECT result_json FROM market_signal_history
+                WHERE symbol=? AND rule_version=? AND window_epoch=?
+                """, (row, index) -> decode(row.getString("result_json")),
+                symbol, ruleVersion, windowStart.getEpochSecond()).stream().findFirst()
+                .orElseThrow(() -> new IntegrationException(404, "未找到已保存的信号"));
+        if (signal.evidence() == null || "UNKNOWN".equals(signal.outcome())) {
+            throw new IntegrationException(409, "该信号缺少有效观测数据");
+        }
+        return encode(signal);
     }
 
     private String encode(ProviderSignal signal) {

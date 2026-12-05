@@ -62,7 +62,7 @@ describe('server-backed integration settings', () => {
   it('requires an explicit confirmation to delete an AI key without changing model settings', async () => {
     vi.mocked(saveIntegration).mockResolvedValue({ ...overviewFixture.ai, kind: 'AI', secretConfigured: false, version: 2 })
     wrapper = mount(IntegrationSettings, { props: { kind: 'ai' } }); await flushPromises()
-    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(overviewFixture.ai.enabled)
     await wrapper.findAll('button').find(b => b.text() === '删除 API Key')!.trigger('click')
     expect(saveIntegration).not.toHaveBeenCalled()
     await wrapper.get('[role="dialog"]').findAll('button').find(b => b.text() === '确认删除')!.trigger('click')

@@ -82,6 +82,44 @@ class IntegrationTest {
         assertThat(clients.aiReply(configs.ready("AI",false),"system","test")).isEqualTo("echo [REDACTED]");
         verify(http).request(eq("https://api.openai.com/v1/chat/completions"),eq("POST"),eq("test-secret"),argThat(body->body instanceof Map<?,?> m && m.get("model").equals("test-model")),eq(false));
     }
+    @Test void signalAnalysisUsesRecordedEvidenceAndRequiresConfirmation() throws Exception {
+        String symbol = "BTCUSDT_PERP.A";
+        Instant window = Instant.parse("2026-12-05T07:55:00Z");
+        String evidence = """
+                {"symbol":"BTCUSDT_PERP.A","outcome":"MATCH","windowStart":"2026-12-05T07:55:00Z",
+                "relativeVolume":"2.5","oiChangeRatio":"0.06","ruleVersion":1,"reason":"COMPLETE",
+                "evidence":{"volume":"25","baselineVolumes":["10","10","10","10","10","10","10","10","10","10","10","10"],
+                "previousOiUsd":"100","latestOiUsd":"106"}}
+                """;
+        jdbc.update("""
+                INSERT INTO market_signal_history (symbol,rule_version,window_epoch,outcome,evaluated_epoch,result_json)
+                VALUES (?,1,?,'MATCH',?,?)
+                """, symbol, window.getEpochSecond(), window.plusSeconds(305).getEpochSecond(), evidence);
+        configs.save("AI", new IntegrationService.Update(0, true, ai(), "test-secret", false));
+        String path = "/api/v1/integrations/ai/signal-analysis";
+        String body = """
+                {"confirmed":true,"version":1,"symbol":"BTCUSDT_PERP.A","ruleVersion":1,
+                "windowStart":"2026-12-05T07:55:00Z","relativeVolume":"999"}
+                """;
+        mvc.perform(post(path).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(path).header("X-AI2B-Action","integration-admin").contentType("application/json")
+                .content(body.replace("true","false"))).andExpect(status().isBadRequest());
+        verify(http, never()).request(anyString(), anyString(), any(), any(), anyBoolean());
+
+        when(http.request(endsWith("/chat/completions"), eq("POST"), eq("test-secret"), any(), eq(false)))
+                .thenReturn(mapper.readTree("""
+                        {"choices":[{"message":{"content":"放量 2.5 倍，OI 增长 6%"}}]}
+                        """));
+        mvc.perform(post(path).header("X-AI2B-Action","integration-admin").contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.model").value("test-model"))
+                .andExpect(jsonPath("$.reply").value("放量 2.5 倍，OI 增长 6%"));
+        verify(http).request(endsWith("/chat/completions"), eq("POST"), eq("test-secret"),
+                argThat(payload -> payload.toString().contains("\"relativeVolume\":\"2.5\"")
+                        && !payload.toString().contains("999")), eq(false));
+        mvc.perform(post(path).header("X-AI2B-Action","integration-admin").contentType("application/json").content(body))
+                .andExpect(status().isTooManyRequests());
+    }
+
     @Test void testsRequireConfirmationBeforeNetwork() throws Exception {
         mvc.perform(post("/api/v1/integrations/ai/test/reply").header("X-AI2B-Action","integration-admin").contentType("application/json")
                 .content("{\"confirmed\":false,\"version\":0}")).andExpect(status().isBadRequest());
@@ -92,11 +130,11 @@ class IntegrationTest {
         when(http.request(contains("getMe"),eq("POST"),isNull(),any(),eq(true)))
                 .thenReturn(mapper.readTree("{\"ok\":true,\"result\":{\"username\":\"test_bot\"}}"));
         // New controller gives this test an isolated local request gate.
-        var controller=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC));
+        var controller=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC), null);
         assertThat(controller.test("telegram","connect",new IntegrationController.Confirmation(true,1))).containsEntry("success",true);
         assertThatThrownBy(()->controller.test("telegram","send",new IntegrationController.Confirmation(true,1)))
                 .isInstanceOf(IntegrationException.class).hasMessageContaining("频繁");
-        var fresh=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC));
+        var fresh=new IntegrationController(configs,clients,Clock.fixed(Instant.now(),ZoneOffset.UTC), null);
         assertThatThrownBy(()->fresh.test("telegram","connect",new IntegrationController.Confirmation(true,0)))
                 .isInstanceOf(IntegrationException.class).hasMessageContaining("已变更");
         verify(http,times(1)).request(anyString(),anyString(),any(),any(),anyBoolean());

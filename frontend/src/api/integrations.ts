@@ -43,3 +43,18 @@ export async function testIntegration(kind: IntegrationKind, action: string, ver
       && typeof c.lastMessageAt === 'string' && Number.isFinite(Date.parse(c.lastMessageAt))))) throw new Error('Telegram 会话响应格式不正确')
   return data as unknown as IntegrationResult
 }
+
+export interface SignalAnalysis { reply: string; model: string; generatedAt: string }
+
+export async function analyzeSignal(
+  signalId: { symbol: string; ruleVersion: number; windowStart: string },
+  version: number,
+  signal: AbortSignal,
+): Promise<SignalAnalysis> {
+  const data = await request('/ai/signal-analysis', signal, 'POST', { ...signalId, confirmed: true, version })
+  if (!object(data) || typeof data.reply !== 'string' || typeof data.model !== 'string'
+    || typeof data.generatedAt !== 'string' || !Number.isFinite(Date.parse(data.generatedAt))) {
+    throw new Error('分析报告响应格式不正确')
+  }
+  return { reply: data.reply, model: data.model, generatedAt: data.generatedAt }
+}
