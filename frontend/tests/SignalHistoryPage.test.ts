@@ -34,7 +34,7 @@ it('shows stored evidence, applies history filters and separates the replay summ
   }
 })
 
-it('confirms the provider before sending a stored signal and renders the reply as text', async () => {
+it('generates analysis with one click and renders the reply as text', async () => {
   const signal = {
     symbol: 'BTC-PERP', outcome: 'MATCH', windowStart: '2026-12-05T07:55:00Z', ruleVersion: 1,
     relativeVolume: '2.5', oiChangeRatio: '0.06', reason: 'COMPLETE',
@@ -60,10 +60,8 @@ it('confirms the provider before sending a stored signal and renders the reply a
     await flushPromises()
     await button('生成 AI 分析').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('https://model.example/v1')
-    expect(fetch.mock.calls.some(([path]) => path.endsWith('/signal-analysis'))).toBe(false)
-    await button('确认调用').trigger('click')
-    await flushPromises()
+    expect(wrapper.find('[aria-label="确认调用模型"]').exists()).toBe(false)
+    expect(fetch.mock.calls.filter(([path]) => path.endsWith('/signal-analysis'))).toHaveLength(1)
     const request = fetch.mock.calls.find(([path]) => path.endsWith('/signal-analysis'))
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({
       symbol: signal.symbol, ruleVersion: 1, windowStart: signal.windowStart, confirmed: true, version: 2,

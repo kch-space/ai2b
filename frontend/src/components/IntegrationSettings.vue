@@ -76,7 +76,7 @@ function askTest(action: string) { if (config.value?.secretConfigured && !dirty.
 const confirmation = computed(() => {
   if (pending.value === 'toggle') return telegram.value
     ? `确认${toggleLabel.value}？保存会取消旧配置下尚未发送的通知。`
-    : `确认${toggleLabel.value}？每次分析仍由你在信号历史里确认调用。`
+    : `确认${toggleLabel.value}？在信号历史点击生成分析会调用模型。`
   if (pending.value === 'remove-key') return telegram.value
     ? '删除 Bot Token 会关闭 Telegram 通知。确认删除？'
     : '删除后会关闭 AI 信号分析。确认删除？'
