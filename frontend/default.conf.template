@@ -10,7 +10,7 @@ server {
 
     # Resolve the Compose service again when its container is replaced.
     resolver 127.0.0.11 valid=5s ipv6=off;
-    proxy_set_header Host $http_host;
+    proxy_set_header Host $proxy_host;
     proxy_ssl_server_name on;
     proxy_ssl_verify on;
     proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;

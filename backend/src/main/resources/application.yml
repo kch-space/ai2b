@@ -47,8 +47,6 @@ market:
     coinalyze-symbols: ${COINALYZE_SYMBOLS:BTCUSDT_PERP.A,ETHUSDT_PERP.A}
 # Only local administration. Real integrations are disabled until explicitly saved/enabled.
 integrations:
-  master-key: ${AI2B_MASTER_KEY:}
-  key-file: ${AI2B_KEY_FILE:${user.home}/.ai2b/integration.key}
 
 auth:
   username: ${AI2B_ADMIN_USERNAME:admin}

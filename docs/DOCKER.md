@@ -15,9 +15,9 @@ docker run --rm -it ai2b-backend --hash-password
 
 在终端输入面板密码。把命令输出的完整 BCrypt 哈希填到 `.env` 的 `AI2B_ADMIN_PASSWORD_HASH='...'`，保留单引号。默认用户名为 `admin`。
 
-配置根目录 `.env`：
+根目录 `.env` 必填项只有 `AI2B_ADMIN_PASSWORD_HASH`、`AI2B_DB_USERNAME` 和 `AI2B_DB_PASSWORD`。其他项按需取消注释。
 
-- AI API Key 和 Telegram Bot Token 直接保存在数据库。仅在读取旧版加密凭据时需要原 `AI2B_MASTER_KEY`，也可以在面板重新填写凭据。
+- AI API Key 和 Telegram Bot Token 在面板配置，值以明文保存在数据库。
 - `AI2B_DB_HOST` 默认 `host.docker.internal`（Docker Desktop 指向宿主机），`AI2B_DB_PORT` 默认 `3306`，`AI2B_DB_NAME` 默认 `ai2b`。远程库或 Linux Docker Engine 可填写容器能访问的主机名或 IP。
 - `AI2B_DB_USERNAME` 和 `AI2B_DB_PASSWORD` 填写已有项目库的账号。确保 MySQL 监听容器可达的地址、数据库账号允许该来源，并具备项目库的读写权限。连接默认要求 TLS。
 - `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` 可复用原运行配置。密码和密钥只填本机文件。
@@ -30,9 +30,8 @@ docker run --rm -it ai2b-backend --hash-password
 mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 ```
 
-请确认 `AI2B_DB_NAME=ai2b`。后端启动和重启只连接已初始化的数据库。
+后端默认连接 SQL 创建的 `ai2b` 库。后端启动和重启只连接已初始化的数据库。
 
-- 如果需要沿用预发布库的数据，先保留原库和备份，另行安排数据迁移。
 - 依次在 `frontend/` 和 `backend/` 执行 `docker compose down`，宿主机 MySQL 继续运行。
 - 数据库与备份包含明文集成凭据。Compose 默认绑定宿主机回环地址。
 
@@ -70,6 +69,6 @@ AI2B_PANEL_PORT=8081
 
 `AI2B_BACKEND_PORT` 设置后端容器内的监听端口，默认 `8080`。前端 Nginx 默认使用共享网络上的 `http://backend:<端口>`。后端健康检查随监听端口更新。
 
-需要访问另一个域名、端口或挂载路径时，在根目录 `.env` 设置完整的 `AI2B_API_UPSTREAM`，例如 `https://api.example.com/panel`。浏览器继续请求同源的 `/api/...`，Nginx 将其转发到 `https://api.example.com/panel/api/...`。查询参数会一并传递。所配的上游也需提供健康检查路由，例如 `/panel/actuator/health`。
+需要访问另一个域名、端口或挂载路径时，在根目录 `.env` 设置完整的 `AI2B_API_UPSTREAM`，例如 `https://api.example.com` 或带挂载前缀的 `https://api.example.com/panel`，无需追加 `/api`。Nginx 使用上游域名作为 HTTP Host。浏览器继续请求同源的 `/api/...`，Nginx 将其转发到 `https://api.example.com/panel/api/...`。查询参数会一并传递。所配的上游也需提供健康检查路由，例如 `/panel/actuator/health`。
 
 升级到支持这些配置的前端镜像时需要构建一次。之后修改端口时，依次在 `backend/` 和 `frontend/` 执行 `docker compose up -d --wait`。只修改上游 URL 时，更新前端容器即可。

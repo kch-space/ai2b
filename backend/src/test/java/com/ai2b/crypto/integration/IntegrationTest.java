@@ -36,7 +36,7 @@ class IntegrationTest {
     @Test void storedSecretsAreNeverReturnedAndBlankPreservesExplicitDeleteClears() throws Exception {
         var saved=configs.save("TELEGRAM",new IntegrationService.Update(0,false,tg("-1001"),token,false));
         assertThat(saved.toString()).doesNotContain(token);
-        assertThat(jdbc.queryForObject("SELECT secret_ciphertext FROM integration_config WHERE kind='TELEGRAM'",String.class)).isEqualTo("plain:" + token);
+        assertThat(jdbc.queryForObject("SELECT secret_value FROM integration_config WHERE kind='TELEGRAM'",String.class)).isEqualTo(token);
         assertThat(configs.secret(configs.ready("TELEGRAM",false))).isEqualTo(token);
         configs.save("TELEGRAM",new IntegrationService.Update(1,false,tg("-1001"),"",false));
         assertThat(configs.secret(configs.ready("TELEGRAM",false))).isEqualTo(token);

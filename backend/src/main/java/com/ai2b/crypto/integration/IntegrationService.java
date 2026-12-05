@@ -14,6 +14,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class IntegrationService {
     public record Config(String kind, long version, boolean enabled, Map<String,Object> settings, @JsonIgnore String storedSecret) {
+        public boolean hasSecret() {
+            return storedSecret != null;
+        }
+
         @Override
         public String toString() {
             return "Config[kind=" + kind + ", version=" + version + ", enabled=" + enabled + "]";
@@ -22,12 +26,11 @@ public class IntegrationService {
     public record Update(long version, boolean enabled, Map<String,Object> settings, String secret, boolean clearSecret) { }
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
-    private final SecretVault vault;
     private final SafeHttpTransport http;
     private final TransactionTemplate tx;
     private final Clock clock;
-    public IntegrationService(JdbcTemplate jdbc, ObjectMapper mapper, SecretVault vault, SafeHttpTransport http, TransactionTemplate tx, Clock clock) {
-        this.jdbc=jdbc; this.mapper=mapper; this.vault=vault; this.http=http; this.tx=tx; this.clock=clock;
+    public IntegrationService(JdbcTemplate jdbc, ObjectMapper mapper, SafeHttpTransport http, TransactionTemplate tx, Clock clock) {
+        this.jdbc=jdbc; this.mapper=mapper; this.http=http; this.tx=tx; this.clock=clock;
     }
     public Config config(String kind) {
         return readConfig(kind, false);
@@ -39,11 +42,11 @@ public class IntegrationService {
         requireKind(kind);
         String sql = "SELECT * FROM integration_config WHERE kind=?" + (lock ? " FOR UPDATE" : "");
         return jdbc.query(sql, (rs,n) -> new Config(kind,rs.getLong("version_number"),rs.getBoolean("enabled"),
-                parse(rs.getString("settings_json")),rs.getString("secret_ciphertext")),kind).getFirst();
+                parse(rs.getString("settings_json")),rs.getString("secret_value")),kind).getFirst();
     }
     public Map<String,Object> view(String kind) {
         Config c=config(kind);
-        return Map.of("kind",kind,"version",c.version(),"enabled",c.enabled(),"settings",c.settings(),"secretConfigured",c.storedSecret()!=null);
+        return Map.of("kind",kind,"version",c.version(),"enabled",c.enabled(),"settings",c.settings(),"secretConfigured",c.hasSecret());
     }
     public Map<String,Object> overview() {
         return Map.of("telegram",view("TELEGRAM"),"ai",view("AI"),"audit",audits());
@@ -60,15 +63,14 @@ public class IntegrationService {
             if (update.secret()!=null && !update.secret().isBlank()) {
                 String value=update.secret().trim();
                 if (kind.equals("TELEGRAM") ? !value.matches("\\d{5,20}:[A-Za-z0-9_-]{20,100}") : value.chars().anyMatch(Character::isWhitespace)) throw new IntegrationException(400,"密钥格式无效");
-                storedSecret=vault.store(value);
+                storedSecret=value;
             }
             if (update.enabled()) {
                 if (storedSecret==null || (kind.equals("TELEGRAM") && text(clean,"chatId").isEmpty()) || (kind.equals("AI") && text(clean,"model").isEmpty())) {
                     throw new IntegrationException(400,"启用前需配置密钥和接收人/模型");
                 }
-                vault.read(kind,storedSecret);
             }
-            jdbc.update("UPDATE integration_config SET version_number=version_number+1,enabled=?,settings_json=?,secret_ciphertext=?,updated_at=? WHERE kind=?",
+            jdbc.update("UPDATE integration_config SET version_number=version_number+1,enabled=?,settings_json=?,secret_value=?,updated_at=? WHERE kind=?",
                     update.enabled(),json(clean),storedSecret,Timestamp.from(clock.instant()),kind);
             if (kind.equals("TELEGRAM")) {
                 jdbc.update("""
@@ -99,10 +101,18 @@ public class IntegrationService {
     public Config ready(String kind, boolean requireEnabled) {
         Config c=config(kind);
         if (requireEnabled && !c.enabled()) throw new IntegrationException(409,"该集成已停用");
-        if(c.storedSecret()==null) throw new IntegrationException(409,"请先保存服务端密钥");
+        requireSecret(c);
         return c;
     }
-    public String secret(Config c) {return vault.read(c.kind(),c.storedSecret());}
+    public String secret(Config config) {
+        requireSecret(config);
+        return config.storedSecret();
+    }
+
+    private static void requireSecret(Config config) {
+        if (!config.hasSecret()) throw new IntegrationException(409, "请先保存服务端密钥");
+    }
+
     public void audit(String kind,String action,String outcome,String detail) {
         jdbc.update("INSERT INTO integration_audit(id,kind,action,outcome,detail,created_at) VALUES (?,?,?,?,?,?)",
                 UUID.randomUUID().toString(),kind,action,outcome,detail.substring(0,Math.min(256,detail.length())),Timestamp.from(clock.instant()));

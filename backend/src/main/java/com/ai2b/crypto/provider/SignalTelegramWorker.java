@@ -85,7 +85,7 @@ class SignalTelegramWorker {
                         row.getString(5), row.getInt(6) + 1), now);
         if (jobs.isEmpty()) return null;
         Job job = jobs.getFirst();
-        if (!config.enabled() || config.version() != job.configVersion() || config.storedSecret() == null) {
+        if (!config.enabled() || config.version() != job.configVersion() || !config.hasSecret()) {
             jdbc.update("""
                     UPDATE signal_telegram_outbox SET status='CANCELLED', detail='CONFIG_CHANGED', updated_epoch=?
                     WHERE symbol=? AND rule_version=? AND window_epoch=?

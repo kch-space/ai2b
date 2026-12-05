@@ -6,7 +6,7 @@
 >
 > 文档版本：v0.5 · 更新日期：2026-11-28 · 状态：基础工程、合约元数据、BTC/ETH 闭合 K 线、OI / 费率 / 多空比分布已实现，M1 价格预警 / 事件 / mock 通知，以及 Telegram / 手动 AI 研究已实现，其余业务设计待实施
 >
-> 本文依据提供的 `crypto-intelligence-design.md` 整理。当前已创建 backend 与 frontend 基础工程、健康连接检测、MySQL/Flyway V1 / V2 / V3、Binance 合约元数据同步与列表页，以及 BTCUSDT / ETHUSDT 闭合 1m K 线、OI、资金费率与三种多空比采集、持久化与详情图表。具体实现见 [K 线说明](KLINES.md) 与 [市场指标](METRICS.md)；M1 还包含 V4、固定价格规则版本、事件/history/outbox 与 mock 通知，详见 [价格预警](ALERTS.md)；V5 已实现加密配置、Telegram 与手动 AI 研究，见 [集成说明](INTEGRATIONS.md)。代码实现不等于真实服务商或生产验收通过；以下未注明实现的业务模块、接口、数据表与部署方式仍为规划，不代表已有功能。参考文档中的代理执行指令不构成本次实施授权。
+> 本文依据提供的 `crypto-intelligence-design.md` 整理。当前已创建 backend 与 frontend 基础工程、健康连接检测、MySQL/Flyway V1 / V2 / V3、Binance 合约元数据同步与列表页，以及 BTCUSDT / ETHUSDT 闭合 1m K 线、OI、资金费率与三种多空比采集、持久化与详情图表。具体实现见 [K 线说明](KLINES.md) 与 [市场指标](METRICS.md)；M1 还包含 V4、固定价格规则版本、事件/history/outbox 与 mock 通知，详见 [价格预警](ALERTS.md)；V5 阶段实现了集成配置、Telegram 与手动 AI 研究，见 [集成说明](INTEGRATIONS.md)。代码实现不等于真实服务商或生产验收通过；以下未注明实现的业务模块、接口、数据表与部署方式仍为规划，不代表已有功能。参考文档中的代理执行指令不构成本次实施授权。
 
 ## 1. 项目定位
 
@@ -199,7 +199,7 @@ ai2b/
 - 预警严重级别：P0 紧急优先、P1 实时、P2 默认 30 分钟汇总、P3 仅记录；P0/P1 不等待 AI。
 - 当前有 MOCK 与 Telegram 两个独立 worker，使用行锁/租约领取任务，发送在事务外执行。MOCK 过期租约可回收；Telegram 429 明确拒绝可重试，网络/超时/5xx 结果未知或真实发送租约过期进入 DEAD，不盲目自动重发。
 - 配置停用/版本改变取消旧 Telegram 任务；DEAD 需人工核对，目前尚无人工重试接口。未来人工重试须确认并保留原错误链。
-- Telegram 已使用固定 HTTPS sendMessage、配置的 Chat ID、文本与长度限制。Token 由后端 AES-GCM 加密入库，主密钥单独保管，接口不回传明文，日志不记录 Token。
+- Telegram 已使用固定 HTTPS sendMessage、配置的 Chat ID、文本与长度限制。Token 以明文保存在数据库。配置接口只返回是否已保存，日志不记录 Token。
 - Telegram 缺少通用发送幂等键，不承诺 exactly-once 或一定送达；SENT 仅表示服务商明确接受。启用 Telegram 后仍创建 MOCK，不自动隐藏或删除模拟历史。见 [集成说明](INTEGRATIONS.md)。
 - **安全边界：** Telegram 仅用于发送公开市场行情摘要，启用前须确认符合企业策略；禁止发送公司内部数据、文件、目录、凭据或内部链接。企业内部通知使用经授权的钉钉渠道。本次不绑定账号、不发送消息、不上传任何内容。
 
@@ -242,7 +242,7 @@ API 前缀统一 `/api/v1`，响应含 requestId；错误使用明确 HTTP 状�
 ### 9.2 部署与监控规划
 
 - Compose 规划包含 backend、frontend/nginx、MySQL，Redis 按需；数据库与缓存不对公网暴露，Web 默认本地/受控内网，不在本次公网部署。
-- 本地使用 Git 忽略的 `backend/src/main/resources/application-dev.yml` 保存数据库和币安配置，同目录 `.example` 仅提供占位符；公共配置默认使用 dev，`application-prod.yml` 为生产配置。`-Pprod clean package` 排除本地 dev 文件，生产运行显式激活 prod，并注入生产配置；生产还必须注入稳定的 AI2B_MASTER_KEY，数据库与主密钥分别备份；Git 仅提交凭据占位符。历史保留策略仍待开发。
+- 本地使用 Git 忽略的 `backend/src/main/resources/application-dev.yml` 保存数据库和币安配置，同目录 `.example` 仅提供占位符；公共配置默认使用 dev，`application-prod.yml` 为生产配置。`-Pprod clean package` 排除本地 dev 文件，生产运行显式激活 prod，并注入生产配置；Git 仅提交凭据占位符。历史保留策略仍待开发。
 - 公开行情不需要交易密钥。单用户认证采用安全密码哈希，日志脱敏，备份/恢复及配置修改流程需可审计。
 - 监控 WS 重连、采集延迟、限流、缺口、队列积压、规则耗时、outbox 年龄、通知失败、磁盘和连接池；无数据不能显示健康正常。
 - 通知渠道故障在 Web 可见；单渠道不可用时无法保证实时送达，恢复后按策略重试。
@@ -276,7 +276,7 @@ API 前缀统一 `/api/v1`，响应含 requestId；错误使用明确 HTTP 状�
 
 ## 11. 当前状态与待确认事项
 
-**已完成：** 项目说明、设计方案、Spring Boot 后端健康接口、Vue 前端首页与本地联调、MySQL/Flyway V1（标的与采集检查点）、V2（闭合 K 线）、V3（市场指标与同步状态）、Mac 开发脚本、Binance 合约元数据同步与合约列表、BTC/ETH 闭合 1m K 线持续采集与图表、24h 初始补录、缺口恢复、重启续采、OI / 费率 / 三种多空比分布及采集状态、自动化测试。**后续已实现：** M1 5m 价格规则、事件去重/升级/恢复、V4、outbox 租约与重试、mock 通知和事件页；V5 加密集成配置、Telegram 通知、AI 测试与手动事件报告。见 [集成说明](INTEGRATIONS.md)。**未实施：** 其他行情类型与币种、自选、其他规则与规则编辑、完整认证、Bot 查询、自动 AI 与生产部署。本地启动及验证范围见 [开发说明](DEVELOPMENT.md)，完整业务验收尚未通过。最新上一轮快照为后端 83 项、前端 99 项测试及构建通过，使用 H2/模拟 provider/隔离本机 HTTP；真实 MySQL V4/V5、Telegram 送达、外部 AI 与长期运行尚未验证。见 [路线图](ROADMAP.md)。
+**已完成：** 项目说明、设计方案、Spring Boot 后端健康接口、Vue 前端首页与本地联调、MySQL/Flyway V1（标的与采集检查点）、V2（闭合 K 线）、V3（市场指标与同步状态）、Mac 开发脚本、Binance 合约元数据同步与合约列表、BTC/ETH 闭合 1m K 线持续采集与图表、24h 初始补录、缺口恢复、重启续采、OI / 费率 / 三种多空比分布及采集状态、自动化测试。**后续已实现：** M1 5m 价格规则、事件去重/升级/恢复、V4、outbox 租约与重试、mock 通知和事件页；V5 阶段的集成配置、Telegram 通知、AI 测试与手动事件报告。见 [集成说明](INTEGRATIONS.md)。**未实施：** 其他行情类型与币种、自选、其他规则与规则编辑、完整认证、Bot 查询、自动 AI 与生产部署。本地启动及验证范围见 [开发说明](DEVELOPMENT.md)，完整业务验收尚未通过。最新上一轮快照为后端 83 项、前端 99 项测试及构建通过，使用 H2/模拟 provider/隔离本机 HTTP；真实 MySQL V4/V5、Telegram 送达、外部 AI 与长期运行尚未验证。见 [路线图](ROADMAP.md)。
 
 后续实施前需确认：
 

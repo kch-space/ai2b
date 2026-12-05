@@ -43,7 +43,7 @@ class SignalHistory {
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE evaluated_epoch = market_signal_history.evaluated_epoch
                 """, rows);
-        if (config == null || !config.enabled() || config.storedSecret() == null
+        if (config == null || !config.enabled() || !config.hasSecret()
                 || !"P1".equals(config.settings().get("minimumSeverity"))) return;
         for (ProviderSignal signal : signals) {
             if (!freshMatch(signal, evaluatedAt)) continue;

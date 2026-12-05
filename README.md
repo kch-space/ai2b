@@ -44,11 +44,12 @@ docker run --rm -it ai2b-backend --hash-password
 
 在交互式终端输入面板密码，将生成的哈希填入根目录 `.env` 的 `AI2B_ADMIN_PASSWORD_HASH='...'`，保留单引号。默认用户名为 `admin`。
 
+根目录 `.env` 只需填写面板密码哈希、数据库用户名和密码。按需取消注释其他设置。
+
 | 环境变量 | 配置值 |
 | --- | --- |
-| `AI2B_MASTER_KEY` | 可选，仅用于读取旧版加密凭据。 |
 | `AI2B_DB_HOST`、`AI2B_DB_PORT` | Docker Desktop 上的宿主机默认使用 `host.docker.internal:3306`，远程库填写容器可达的地址。 |
-| `AI2B_DB_NAME`、`AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 首版库名填写 `ai2b`，并提供该库的用户名和密码。 |
+| `AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 填写项目库的用户名和密码。库名默认 `ai2b`，可以通过 `AI2B_DB_NAME` 覆盖。 |
 | `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
 | `AI2B_PANEL_BIND_IP`、`AI2B_PANEL_PORT` | 默认监听 `127.0.0.1:8081`。设为 `0.0.0.0` 可监听宿主机所有 IPv4 网卡。 |
 | `AI2B_BACKEND_PORT`、`AI2B_API_UPSTREAM` | 后端容器监听端口默认 `8080`。上游默认 `http://backend:<后端端口>`，可填写含路径前缀的完整 URL。 |

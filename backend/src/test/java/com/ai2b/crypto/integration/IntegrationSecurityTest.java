@@ -2,30 +2,10 @@ package com.ai2b.crypto.integration;
 
 import static org.assertj.core.api.Assertions.*;
 import java.net.*;
-import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class IntegrationSecurityTest {
-    @TempDir Path temp;
-    @Test void readsNewPlaintextWithoutAnyKeyAndStillReadsLegacyCiphertext() throws Exception {
-        var file = temp.resolve("integration.key");
-        var vault = new SecretVault("", file.toString());
-        assertThat(vault.store("test-secret")).isEqualTo("plain:test-secret");
-        assertThat(vault.read("AI", "plain:test-secret")).isEqualTo("test-secret");
-        assertThat(file).doesNotExist();
-
-        String legacy = "AAAAAAAAAAAAAAAA:usIzSWATDg11K7FVWdDensa1A2VJpuwYL5bV";
-        assertThatThrownBy(() -> vault.read("AI", legacy)).isInstanceOf(IntegrationException.class);
-        Files.writeString(file, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-        assertThat(vault.read("AI", legacy)).isEqualTo("test-secret");
-        assertThatThrownBy(() -> vault.read("TELEGRAM", legacy)).isInstanceOf(IntegrationException.class);
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-        assertThatThrownBy(() -> vault.read("AI", legacy)).isInstanceOf(IntegrationException.class);
-    }
     @Test void acceptsCustomModelHostsAndRejectsPrivateDnsAddresses() throws Exception {
         var http=new SafeHttpTransport(new ObjectMapper());
         for(String url:new String[]{"http://api.openai.com/v1","https://user:secret@api.openai.com/v1","https://api.openai.com/v1?key=secret"}) {

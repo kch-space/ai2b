@@ -7,8 +7,7 @@ CREATE TABLE integration_config (
     version_number BIGINT NOT NULL,
     enabled BOOLEAN NOT NULL,
     settings_json TEXT NOT NULL,
-    -- Legacy column name. New values use a plain: marker, old rows can still contain ciphertext.
-    secret_ciphertext TEXT,
+    secret_value TEXT,
     updated_at DATETIME(3) NOT NULL
 );
 CREATE TABLE integration_audit (
