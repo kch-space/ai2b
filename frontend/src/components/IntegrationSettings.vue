@@ -8,7 +8,6 @@ const config = ref<IntegrationConfig | null>(null)
 const settings = ref<Record<string, string | boolean>>({})
 const secret = ref('')
 const enabled = ref(false)
-const clearSecret = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const dirty = ref(false)
@@ -19,15 +18,16 @@ const pending = ref<string | null>(null)
 const localErrors = ref<string[]>([])
 const telegram = computed(() => props.kind === 'telegram')
 const title = computed(() => telegram.value ? 'Telegram 机器人' : 'AI 模型')
+const keyLabel = computed(() => telegram.value ? 'Bot Token' : 'API Key')
 let controller: AbortController | null = null
 let disposed = false
 let hydrating = false
 function apply(value: IntegrationConfig) {
   hydrating = true; config.value = value; settings.value = { ...value.settings }; enabled.value = value.enabled
-  secret.value = ''; clearSecret.value = false; dirty.value = false
+  secret.value = ''; dirty.value = false
   queueMicrotask(() => { hydrating = false })
 }
-watch([settings, enabled, secret, clearSecret], () => { if (!hydrating) { dirty.value = true; result.value = null; notice.value = ''; localErrors.value = [] } }, { deep: true })
+watch([settings, enabled, secret], () => { if (!hydrating) { dirty.value = true; result.value = null; notice.value = ''; localErrors.value = [] } }, { deep: true })
 async function load() {
   result.value = null; pending.value = null
   controller?.abort(); const current = new AbortController(); controller = current; loading.value = true; error.value = ''
@@ -37,27 +37,36 @@ async function load() {
   finally { clearTimeout(timeout); if (controller === current) { controller = null; loading.value = false } }
 }
 function validate() {
-  if (telegram.value) {
-    localErrors.value = validateTelegram(secret.value || (config.value?.secretConfigured && !clearSecret.value ? '123456789:placeholderstoredsecret' : ''), String(settings.value.chatId ?? ''), enabled.value)
-  } else {
-    localErrors.value = validateAI({ baseUrl: String(settings.value.baseUrl ?? ''), model: String(settings.value.model ?? ''),
-      temperature: String(settings.value.temperature ?? ''), maxTokens: String(settings.value.maxTokens ?? '') },
-      secret.value || (config.value?.secretConfigured && !clearSecret.value ? 'stored-secret-placeholder' : ''))
-  }
+  localErrors.value = validateAI({ baseUrl: String(settings.value.baseUrl ?? ''), model: String(settings.value.model ?? ''),
+    temperature: String(settings.value.temperature ?? ''), maxTokens: String(settings.value.maxTokens ?? '') },
+    secret.value || (config.value?.secretConfigured ? 'stored-secret-placeholder' : ''))
   if (!localErrors.value.length) notice.value = '本地格式校验通过；密钥有效性需实际连接测试。'
 }
 function askSave() {
   error.value = ''; notice.value = ''; result.value = null
   if (!config.value) return
-  if (!telegram.value) { const problem = validateBaseUrl(String(settings.value.baseUrl)); if (problem) { error.value = problem; return } }
+  if (telegram.value) {
+    const token = secret.value || (config.value.secretConfigured ? '123456789:placeholderstoredsecret' : '')
+    if (token || enabled.value) {
+      const [problem] = validateTelegram(token, String(settings.value.chatId ?? ''), enabled.value)
+      if (problem) { error.value = problem; return }
+    }
+  } else {
+    const problem = validateBaseUrl(String(settings.value.baseUrl))
+    if (problem) { error.value = problem; return }
+  }
   pending.value = 'save'
 }
 function askTest(action: string) { if (config.value?.secretConfigured && !dirty.value && !busy.value && !loading.value) { pending.value = action; error.value = ''; result.value = null } }
 const confirmation = computed(() => {
-  if (pending.value === 'save') return enabled.value
-    ? telegram.value ? `保存后启用真实 Telegram 预警，后续符合通知级别的实时命中会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
-      : '保存后允许手动调用 AI 分析。不会自动发送行情；每次分析仍需确认。密钥将保存到后端，确认？'
-    : `将配置及输入的新密钥提交到后端，响应不会返回密钥。${telegram.value ? `接收 Chat ID：${settings.value.chatId || '尚未绑定'}。` : ''}此操作不调用外部服务；Telegram 旧版本待发送任务会取消。确认？`
+  if (pending.value === 'remove-key') return telegram.value
+    ? '删除 Bot Token 会关闭 Telegram 通知。确认删除？'
+    : '删除后，重新保存 API Key 才能测试连接和回复。确认删除？'
+  if (pending.value === 'save') {
+    if (!telegram.value) return '保存 AI 模型配置和输入的新密钥。确认保存？'
+    if (enabled.value) return `保存后启用真实 Telegram 预警，后续符合通知级别的实时命中会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
+    return `接收 Chat ID：${settings.value.chatId || '尚未绑定'}。此操作不调用外部服务；Telegram 旧版本待发送任务会取消。确认保存？`
+  }
   if (pending.value === 'chats') return '将使用已保存 Token 请求 Telegram getMe 和 getUpdates，读取最早 100 条待处理更新，筛选 /start 会话。不会确认消费更新、删除 webhook、发送消息或自动绑定；请勿与其他收消息程序同时使用。确认联网？'
   if (pending.value === 'send') return `将向 Chat ID ${config.value?.settings.chatId} 真实发送一条测试消息（即使自动通知未启用）。确认接收人并发送？`
   if (pending.value === 'reply') return '将发送固定测试提示词给已保存的模型，可能产生服务商费用；不包含行情数据。确认调用？'
@@ -69,10 +78,19 @@ async function execute() {
   const current = new AbortController(); controller = current
   const timeout = setTimeout(() => current.abort(), action === 'chats' ? 45000 : 25000)
   try {
-    if (action === 'save') {
-      const saved = await saveIntegration(props.kind, { version: config.value.version, enabled: enabled.value, settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])),
-        ...(secret.value.trim() ? { secret: secret.value.trim() } : {}), clearSecret: clearSecret.value }, current.signal)
-      if (!disposed && controller === current) { apply(saved); notice.value = '服务端配置已保存；未进行外部测试。' }
+    if (action === 'save' || action === 'remove-key') {
+      const removing = action === 'remove-key'
+      const saved = await saveIntegration(props.kind, {
+        version: config.value.version,
+        enabled: !removing && telegram.value && enabled.value,
+        settings: removing ? config.value.settings : settings.value,
+        ...(!removing && secret.value.trim() ? { secret: secret.value.trim() } : {}),
+        clearSecret: removing,
+      }, current.signal)
+      if (!disposed && controller === current) {
+        apply(saved)
+        notice.value = removing ? `${keyLabel.value} 已删除。` : '服务端配置已保存；未进行外部测试。'
+      }
     } else {
       const response = await testIntegration(props.kind, action, config.value.version, current.signal)
       if (!disposed && controller === current) result.value = response
@@ -104,37 +122,44 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
 </script>
 <template>
   <section class="panel settings-card">
-    <div class="section-heading"><div><h2>{{ title }}</h2><p class="note">服务端配置 · 默认关闭 · 真实测试需明确确认</p></div><div class="test-actions"><button :disabled="busy || loading || dirty" @click="load">刷新配置</button><span class="quality-pill" :class="{ good: config?.enabled }">{{ config ? config.enabled ? '已启用' : '未启用' : '读取中' }}</span></div></div>
+    <div class="section-heading"><div><h2>{{ title }}</h2><p class="note">{{ telegram ? '服务端配置 · 默认关闭 · 真实测试需明确确认' : '使用已保存的模型配置进行连接和回复测试' }}</p></div><div class="test-actions"><button :disabled="busy || loading || dirty" @click="load">刷新配置</button><span class="quality-pill" :class="{ good: telegram ? config?.enabled : config?.secretConfigured }">{{ config ? (telegram ? (config.enabled ? '已启用' : '未启用') : (config.secretConfigured ? '已配置密钥' : '待配置密钥')) : '读取中' }}</span></div></div>
     <p v-if="loading" role="status">正在读取服务端配置…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button v-if="!config && !loading" @click="load">重试读取</button>
     <template v-if="config">
-      <div class="integration-notice"><strong>{{ telegram ? 'Telegram 连接和发送测试' : 'AI 连接和回复测试' }}</strong><p>{{ telegram ? '启用后，新出现的实时 P1 命中可自动发送。选择仅 P0 会过滤当前规则。' : '连接和回复测试使用已保存配置，每次调用需确认。' }}</p></div>
-      <div v-if="telegram" class="integration-notice telegram-setup">
-        <strong>三步绑定 Telegram</strong>
-        <ol><li>先输入并保存 Bot Token，Chat ID 可暂时留空，保持预警关闭。</li><li>点击“连接机器人”，打开机器人会话并发送 <code>/start</code>。</li><li>点击“从 /start 获取 Chat ID”，选择自己的会话，核对后保存。</li></ol>
-        <p>群组请发送 <code>/start@机器人用户名</code>。不会自动回复 /start；测试消息和启用预警仍需单独确认。</p>
+      <div v-if="!telegram" class="integration-notice">
+        <strong>AI 连接和回复测试</strong><p>连接和回复测试使用已保存配置，每次调用需确认。</p>
       </div>
       <form @submit.prevent="askSave">
         <fieldset :disabled="busy || loading" class="integration-fields">
-          <label v-if="!telegram" class="settings-check"><input v-model="enabled" type="checkbox" :aria-label="telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）'" />{{ telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）' }}</label>
           <div class="settings-field"><label :for="telegram ? 'telegram-token' : 'ai-key'">{{ telegram ? 'Bot Token' : 'API Key' }} <span class="field-badge">{{ config.secretConfigured ? '服务端已保存' : '尚未保存' }}</span></label><input :id="telegram ? 'telegram-token' : 'ai-key'" v-model="secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="500" :placeholder="config.secretConfigured ? '留空保留现有密钥，不回显明文' : '输入后保存在服务端'" /><small>密钥不存浏览器。输入新值替换；提交后或离开页面清空输入框。</small></div>
-          <div v-if="telegram && !config.secretConfigured" class="test-actions"><button type="submit" class="primary-button">保存 Token，继续配置</button></div>
-          <label class="settings-check"><input v-model="clearSecret" type="checkbox" />删除已保存密钥（需同时停用；输入新密钥则替换）</label>
+          <div v-if="!telegram && config.secretConfigured" class="test-actions">
+            <button type="button" :disabled="dirty" @click="pending = 'remove-key'">删除 API Key</button>
+          </div>
           <template v-if="telegram">
-            <div class="test-actions"><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button></div>
-            <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="先留空，发送 /start 后获取；也可手动填写" /><small>测试消息发送至已保存的接收人。</small></div>
+            <div class="settings-field"><label for="chat-id">接收 Chat ID</label><input id="chat-id" v-model="settings.chatId" maxlength="64" autocomplete="off" placeholder="手动填写，或在下方查找" /></div>
             <label class="settings-check"><input v-model="enabled" type="checkbox" aria-label="启用真实 Telegram 预警" />启用实时信号 Telegram 通知</label>
-            <div class="settings-field"><label for="minimum-severity">最低通知级别</label><select id="minimum-severity" v-model="settings.minimumSeverity"><option value="P0">仅 P0 · 紧急</option><option value="P1">P1 及以上</option></select></div>
-            <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含成交量倍数与 OI 变化</label>
+            <details class="integration-audit">
+              <summary>绑定辅助与更多选项</summary>
+              <p class="note">保存 Token 后，打开机器人会话发送 <code>/start</code>，再获取 Chat ID。群组发送 <code>/start@机器人用户名</code>。</p>
+              <div class="test-actions">
+                <button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('connect')">连接机器人</button>
+                <button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('chats')">从 /start 获取 Chat ID</button>
+              </div>
+              <div class="settings-field"><label for="minimum-severity">最低通知级别</label><select id="minimum-severity" v-model="settings.minimumSeverity"><option value="P0">仅 P0 · 紧急</option><option value="P1">P1 及以上</option></select></div>
+              <label class="settings-check"><input v-model="settings.includeEvidence" type="checkbox" />消息包含成交量倍数与 OI 变化</label>
+              <div v-if="config.secretConfigured" class="test-actions">
+                <button type="button" :disabled="dirty" @click="pending = 'remove-key'">删除 Bot Token</button>
+              </div>
+            </details>
           </template>
           <template v-else>
             <div class="settings-field"><label for="ai-url">Base URL</label><input id="ai-url" v-model="settings.baseUrl" type="url" maxlength="500" autocomplete="off" /><small>公网服务使用 HTTPS，回环地址也支持 HTTP。</small></div>
             <div class="settings-field"><label for="ai-model">模型 ID</label><input id="ai-model" v-model="settings.model" maxlength="128" autocomplete="off" placeholder="填写实际 model ID" /></div>
             <div class="settings-field-grid"><div class="settings-field"><label for="ai-temperature">Temperature</label><input id="ai-temperature" v-model="settings.temperature" type="number" min="0" max="2" step="0.1" /></div><div class="settings-field"><label for="ai-tokens">Max tokens</label><input id="ai-tokens" v-model="settings.maxTokens" type="number" min="1" max="32768" /></div></div>
           </template>
-          <div class="test-box"><h3>配置检查与真实测试</h3><p class="note">测试使用服务端已保存版本。修改后请先保存，再测试；一次请求后至少间隔 10 秒。</p><div class="test-actions"><button type="button" :data-testid="telegram ? 'check-telegram' : 'check-ai'" @click="validate">{{ telegram ? '校验配置格式' : '校验模型参数' }}</button><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('connect')">{{ telegram ? '连接机器人' : '连接测试' }}</button><button type="button" :disabled="dirty || !config.secretConfigured || (telegram && !config.settings.chatId)" @click="askTest(telegram ? 'send' : 'reply')">{{ telegram ? '发送测试消息' : '测试模型回复' }}</button></div><ul v-if="localErrors.length" role="alert" class="validation-errors"><li v-for="e in localErrors" :key="e">{{ e }}</li></ul></div>
-          <div class="settings-actions"><span class="muted">{{ dirty ? '有未保存修改' : `服务端版本 v${config.version}` }}</span><button type="submit" class="primary-button">{{ busy ? '处理中…' : '保存服务端配置' }}</button></div>
+          <div v-if="!telegram" class="test-box"><h3>配置检查与真实测试</h3><p class="note">测试使用服务端已保存版本。修改后请先保存，再测试；一次请求后至少间隔 10 秒。</p><div class="test-actions"><button type="button" data-testid="check-ai" @click="validate">校验模型参数</button><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('connect')">连接测试</button><button type="button" :disabled="dirty || !config.secretConfigured" @click="askTest('reply')">测试模型回复</button></div><ul v-if="localErrors.length" role="alert" class="validation-errors"><li v-for="e in localErrors" :key="e">{{ e }}</li></ul></div>
+          <div class="settings-actions"><span class="muted">{{ dirty ? '有未保存修改' : `服务端版本 v${config.version}` }}</span><div class="test-actions"><button v-if="telegram" type="button" :disabled="dirty || !config.secretConfigured || !config.settings.chatId" @click="askTest('send')">发送测试消息</button><button type="submit" class="primary-button">{{ busy ? '处理中…' : '保存服务端配置' }}</button></div></div>
         </fieldset>
       </form>
       <p v-if="notice" role="status" class="success settings-feedback">{{ notice }}</p>
@@ -148,6 +173,6 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
       <details v-if="overview?.audit?.some(a => a.kind === config?.kind)" class="integration-audit"><summary>近期操作审计</summary><ul class="alert-history"><li v-for="a in overview.audit.filter(a => a.kind === config?.kind)" :key="a.id">{{ new Date(a.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'}) }}（UTC+8） · {{ a.action }} · {{ a.outcome }} · {{ a.detail }}</li></ul></details>
       <p class="settings-privacy">密钥以明文保存在服务端数据库。真实调用会将鉴权信息发送给所配置的服务商。</p>
     </template>
-    <div v-if="pending" role="dialog" aria-modal="true" aria-labelledby="integration-confirm-title" class="confirm-overlay" @keydown.esc="pending = null"><div class="confirm-dialog"><h3 id="integration-confirm-title">确认{{ pending === 'save' ? '保存配置' : '外部操作' }}</h3><p>{{ confirmation }}</p><div class="test-actions"><button autofocus @click="pending = null">取消</button><button class="primary-button" @click="execute">确认{{ pending === 'save' ? '保存' : '执行' }}</button></div></div></div>
+    <div v-if="pending" role="dialog" aria-modal="true" aria-labelledby="integration-confirm-title" class="confirm-overlay" @keydown.esc="pending = null"><div class="confirm-dialog"><h3 id="integration-confirm-title">确认{{ pending === 'save' ? '保存配置' : pending === 'remove-key' ? `删除 ${keyLabel}` : '外部操作' }}</h3><p>{{ confirmation }}</p><div class="test-actions"><button autofocus @click="pending = null">取消</button><button class="primary-button" @click="execute">确认{{ pending === 'save' ? '保存' : pending === 'remove-key' ? '删除' : '执行' }}</button></div></div></div>
   </section>
 </template>

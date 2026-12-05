@@ -59,6 +59,20 @@ describe('server-backed integration settings', () => {
     expect(wrapper.get('pre').text()).toBe('<script>not executable</script>')
     expect(wrapper.find('script').exists()).toBe(false)
   })
+  it('requires an explicit confirmation to delete an AI key without changing model settings', async () => {
+    vi.mocked(saveIntegration).mockResolvedValue({ ...overviewFixture.ai, kind: 'AI', secretConfigured: false, version: 2 })
+    wrapper = mount(IntegrationSettings, { props: { kind: 'ai' } }); await flushPromises()
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    await wrapper.findAll('button').find(b => b.text() === '删除 API Key')!.trigger('click')
+    expect(saveIntegration).not.toHaveBeenCalled()
+    await wrapper.get('[role="dialog"]').findAll('button').find(b => b.text() === '确认删除')!.trigger('click')
+    await flushPromises()
+    expect(saveIntegration).toHaveBeenCalledWith('ai', {
+      version: overviewFixture.ai.version, enabled: false, settings: overviewFixture.ai.settings, clearSecret: true,
+    }, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('API Key 已删除')
+    expect(wrapper.findAll('button').some(b => b.text() === '删除 API Key')).toBe(false)
+  })
   it('retains failure messages and never claims save success', async () => {
     vi.mocked(saveIntegration).mockRejectedValue(new Error('配置已变更'))
     wrapper = mount(IntegrationSettings, { props: { kind: 'telegram' } }); await flushPromises()
@@ -75,8 +89,7 @@ describe('server-backed integration settings', () => {
     wrapper = mount(IntegrationSettings, { props: { kind: 'telegram' } }); await flushPromises()
     expect(wrapper.findAll('button').find(b => b.text() === '从 /start 获取 Chat ID')!.attributes('disabled')).toBeDefined()
     await wrapper.get('#telegram-token').setValue('123456789:abcdefghijklmnopqrstuvw')
-    await wrapper.get('[data-testid="check-telegram"]').trigger('click')
-    expect(wrapper.text()).toContain('本地格式校验通过')
+    expect(wrapper.find('[data-testid="check-telegram"]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     expect(wrapper.get('[role="dialog"]').text()).toContain('尚未绑定')
     await wrapper.findAll('button').find(b => b.text() === '确认保存')!.trigger('click'); await flushPromises()
