@@ -56,8 +56,8 @@ function askTest(action: string) { if (config.value?.secretConfigured && !dirty.
 const confirmation = computed(() => {
   if (pending.value === 'save') return enabled.value
     ? telegram.value ? `保存后启用真实 Telegram 预警，后续符合通知级别的实时命中会发往 Chat ID ${settings.value.chatId}。旧版本待发送任务会取消，已发起网络请求不能保证撤回。确认？`
-      : '保存后允许手动调用 AI 分析。不会自动发送行情；每次分析仍需确认。密钥将加密保存到后端，确认？'
-    : `将配置及输入的新密钥提交本机后端，密钥加密保存、不回传。${telegram.value ? `接收 Chat ID：${settings.value.chatId || '尚未绑定'}。` : ''}此操作不调用外部服务；Telegram 旧版本待发送任务会取消。确认？`
+      : '保存后允许手动调用 AI 分析。不会自动发送行情；每次分析仍需确认。密钥将保存到后端，确认？'
+    : `将配置及输入的新密钥提交到后端，响应不会返回密钥。${telegram.value ? `接收 Chat ID：${settings.value.chatId || '尚未绑定'}。` : ''}此操作不调用外部服务；Telegram 旧版本待发送任务会取消。确认？`
   if (pending.value === 'chats') return '将使用已保存 Token 请求 Telegram getMe 和 getUpdates，读取最早 100 条待处理更新，筛选 /start 会话。不会确认消费更新、删除 webhook、发送消息或自动绑定；请勿与其他收消息程序同时使用。确认联网？'
   if (pending.value === 'send') return `将向 Chat ID ${config.value?.settings.chatId} 真实发送一条测试消息（即使自动通知未启用）。确认接收人并发送？`
   if (pending.value === 'reply') return '将发送固定测试提示词给已保存的模型，可能产生服务商费用；不包含行情数据。确认调用？'
@@ -72,7 +72,7 @@ async function execute() {
     if (action === 'save') {
       const saved = await saveIntegration(props.kind, { version: config.value.version, enabled: enabled.value, settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])),
         ...(secret.value.trim() ? { secret: secret.value.trim() } : {}), clearSecret: clearSecret.value }, current.signal)
-      if (!disposed && controller === current) { apply(saved); notice.value = '服务端配置已保存，密钥已加密且不回传；未进行外部测试。' }
+      if (!disposed && controller === current) { apply(saved); notice.value = '服务端配置已保存；未进行外部测试。' }
     } else {
       const response = await testIntegration(props.kind, action, config.value.version, current.signal)
       if (!disposed && controller === current) result.value = response
@@ -118,7 +118,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
       <form @submit.prevent="askSave">
         <fieldset :disabled="busy || loading" class="integration-fields">
           <label v-if="!telegram" class="settings-check"><input v-model="enabled" type="checkbox" :aria-label="telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）'" />{{ telegram ? '启用真实 Telegram 预警' : '保存事件分析偏好（功能待接入）' }}</label>
-          <div class="settings-field"><label :for="telegram ? 'telegram-token' : 'ai-key'">{{ telegram ? 'Bot Token' : 'API Key' }} <span class="field-badge">{{ config.secretConfigured ? '服务端已加密保存' : '尚未保存' }}</span></label><input :id="telegram ? 'telegram-token' : 'ai-key'" v-model="secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="500" :placeholder="config.secretConfigured ? '留空保留现有密钥，不回显明文' : '输入后加密保存在服务端'" /><small>密钥不存浏览器。输入新值替换；提交后或离开页面清空输入框。</small></div>
+          <div class="settings-field"><label :for="telegram ? 'telegram-token' : 'ai-key'">{{ telegram ? 'Bot Token' : 'API Key' }} <span class="field-badge">{{ config.secretConfigured ? '服务端已保存' : '尚未保存' }}</span></label><input :id="telegram ? 'telegram-token' : 'ai-key'" v-model="secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="500" :placeholder="config.secretConfigured ? '留空保留现有密钥，不回显明文' : '输入后保存在服务端'" /><small>密钥不存浏览器。输入新值替换；提交后或离开页面清空输入框。</small></div>
           <div v-if="telegram && !config.secretConfigured" class="test-actions"><button type="submit" class="primary-button">保存 Token，继续配置</button></div>
           <label class="settings-check"><input v-model="clearSecret" type="checkbox" />删除已保存密钥（需同时停用；输入新密钥则替换）</label>
           <template v-if="telegram">
@@ -146,7 +146,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); secret.value = '' })
         </article>
       </div>
       <details v-if="overview?.audit?.some(a => a.kind === config?.kind)" class="integration-audit"><summary>近期操作审计</summary><ul class="alert-history"><li v-for="a in overview.audit.filter(a => a.kind === config?.kind)" :key="a.id">{{ new Date(a.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'}) }}（UTC+8） · {{ a.action }} · {{ a.outcome }} · {{ a.detail }}</li></ul></details>
-      <p class="settings-privacy">仅限本机管理。配置中的密钥由后端 AES-GCM 加密，主密钥必须单独备份；真实外部调用会向你选择的服务商发送鉴权信息。</p>
+      <p class="settings-privacy">密钥以明文保存在服务端数据库。真实调用会将鉴权信息发送给所配置的服务商。</p>
     </template>
     <div v-if="pending" role="dialog" aria-modal="true" aria-labelledby="integration-confirm-title" class="confirm-overlay" @keydown.esc="pending = null"><div class="confirm-dialog"><h3 id="integration-confirm-title">确认{{ pending === 'save' ? '保存配置' : '外部操作' }}</h3><p>{{ confirmation }}</p><div class="test-actions"><button autofocus @click="pending = null">取消</button><button class="primary-button" @click="execute">确认{{ pending === 'save' ? '保存' : '执行' }}</button></div></div></div>
   </section>

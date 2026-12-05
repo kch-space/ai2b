@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,7 +13,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class IntegrationService {
-    public record Config(String kind, long version, boolean enabled, Map<String,Object> settings, String ciphertext) { }
+    public record Config(String kind, long version, boolean enabled, Map<String,Object> settings, @JsonIgnore String storedSecret) {
+        @Override
+        public String toString() {
+            return "Config[kind=" + kind + ", version=" + version + ", enabled=" + enabled + "]";
+        }
+    }
     public record Update(long version, boolean enabled, Map<String,Object> settings, String secret, boolean clearSecret) { }
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -37,7 +43,7 @@ public class IntegrationService {
     }
     public Map<String,Object> view(String kind) {
         Config c=config(kind);
-        return Map.of("kind",kind,"version",c.version(),"enabled",c.enabled(),"settings",c.settings(),"secretConfigured",c.ciphertext()!=null);
+        return Map.of("kind",kind,"version",c.version(),"enabled",c.enabled(),"settings",c.settings(),"secretConfigured",c.storedSecret()!=null);
     }
     public Map<String,Object> overview() {
         return Map.of("telegram",view("TELEGRAM"),"ai",view("AI"),"audit",audits());
@@ -49,21 +55,21 @@ public class IntegrationService {
         return tx.execute(ignored -> {
             Config old=readConfig(kind, true);
             if (old.version()!=update.version()) throw new IntegrationException(409,"配置已变更，请刷新后重试");
-            String cipher=old.ciphertext();
-            if (update.clearSecret()) cipher=null;
+            String storedSecret=old.storedSecret();
+            if (update.clearSecret()) storedSecret=null;
             if (update.secret()!=null && !update.secret().isBlank()) {
                 String value=update.secret().trim();
                 if (kind.equals("TELEGRAM") ? !value.matches("\\d{5,20}:[A-Za-z0-9_-]{20,100}") : value.chars().anyMatch(Character::isWhitespace)) throw new IntegrationException(400,"密钥格式无效");
-                cipher=vault.encrypt(kind,value);
+                storedSecret=vault.store(value);
             }
             if (update.enabled()) {
-                if (cipher==null || (kind.equals("TELEGRAM") && text(clean,"chatId").isEmpty()) || (kind.equals("AI") && text(clean,"model").isEmpty())) {
+                if (storedSecret==null || (kind.equals("TELEGRAM") && text(clean,"chatId").isEmpty()) || (kind.equals("AI") && text(clean,"model").isEmpty())) {
                     throw new IntegrationException(400,"启用前需配置密钥和接收人/模型");
                 }
-                vault.decrypt(kind,cipher); // Fail closed on missing/replaced encryption key.
+                vault.read(kind,storedSecret);
             }
             jdbc.update("UPDATE integration_config SET version_number=version_number+1,enabled=?,settings_json=?,secret_ciphertext=?,updated_at=? WHERE kind=?",
-                    update.enabled(),json(clean),cipher,Timestamp.from(clock.instant()),kind);
+                    update.enabled(),json(clean),storedSecret,Timestamp.from(clock.instant()),kind);
             if (kind.equals("TELEGRAM")) {
                 jdbc.update("""
                         UPDATE signal_telegram_outbox
@@ -93,10 +99,10 @@ public class IntegrationService {
     public Config ready(String kind, boolean requireEnabled) {
         Config c=config(kind);
         if (requireEnabled && !c.enabled()) throw new IntegrationException(409,"该集成已停用");
-        if(c.ciphertext()==null) throw new IntegrationException(409,"请先保存服务端密钥");
+        if(c.storedSecret()==null) throw new IntegrationException(409,"请先保存服务端密钥");
         return c;
     }
-    public String secret(Config c) {return vault.decrypt(c.kind(),c.ciphertext());}
+    public String secret(Config c) {return vault.read(c.kind(),c.storedSecret());}
     public void audit(String kind,String action,String outcome,String detail) {
         jdbc.update("INSERT INTO integration_audit(id,kind,action,outcome,detail,created_at) VALUES (?,?,?,?,?,?)",
                 UUID.randomUUID().toString(),kind,action,outcome,detail.substring(0,Math.min(256,detail.length())),Timestamp.from(clock.instant()));

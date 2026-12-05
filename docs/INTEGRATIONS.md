@@ -43,15 +43,9 @@ Telegram 默认关闭。当前 P1 规则命中可在设置中启用自动通知�
 
 ## 密钥与部署
 
-默认 dev 第一次保存密钥时生成随机 32 字节加密主密钥：
+新保存的 Token 和 API Key 以明文保存在数据库，配置接口只返回 `secretConfigured`。模型回复回显当前 API Key 时会替换为 `[REDACTED]`。数据库及其备份包含凭据。
 
-`~/.ai2b/integration.key`（文件权限 0600）
-
-密钥值以 AES-256-GCM 加密后保存在 `integration_config.secret_ciphertext`；随机 IV 和按集成绑定的 AAD，接口仅返回 `secretConfigured`。不记录明文密钥、请求 URL 中的 Telegram Token 或服务商错误响应体。模型回复若回显当前 API Key 会替换为 `[REDACTED]`。
-
-**数据库与主密钥必须分别备份。** 丢失/更换主密钥会导致已有密钥无法解密；读取失败不会生成新主密钥覆盖旧数据。不把主密钥放前端、Git 或日志，仓库忽略 `*.key`。
-
-生产 profile 必须设置 `AI2B_MASTER_KEY`（32 字节随机值的 Base64，例如通过 `openssl rand -base64 32` 在你自己的终端生成；不要粘贴到聊天）。开发也可设置此环境变量替代文件。可用 `AI2B_KEY_FILE` 改本机文件位置；生产打包排除 dev 配置。
+旧版加密记录仍可使用原 `AI2B_MASTER_KEY` 或本地密钥文件读取。也可以在面板直接重新填写凭据，覆盖旧记录。
 
 集成管理 API 需要管理员会话。写入需要 CSRF 令牌、JSON 请求体与 `X-AI2B-Action: integration-admin`。
 

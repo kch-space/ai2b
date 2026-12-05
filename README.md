@@ -11,7 +11,7 @@
 | 工程与数据 | Java 21 / Spring Boot、Vue 3 / TypeScript、MySQL、SQL 手动初始化、本机健康检查 |
 | 第三方行情 | CoinGecko 现货行情，Coinalyze 永续合约覆盖、K 线、OI、费率、多空比和爆仓 |
 | 信号与事件 | 概览显示 Coinalyze 放量与 OI 影子信号，支持采集记录与快照回放 |
-| Telegram | 加密配置、连接验证、Chat ID 发现、手动测试和实时信号自动通知 |
+| Telegram | 服务端配置、连接验证、Chat ID 发现、手动测试和实时信号自动通知 |
 | AI | OpenAI-compatible 连接与回复测试，配置与手动测试 |
 
 Binance 采集、同步接口和价格规则已下线。当前数据库保存第三方快照、信号判定、Telegram 通知队列、集成配置及配置操作审计。
@@ -46,7 +46,7 @@ docker run --rm -it ai2b-backend --hash-password
 
 | 环境变量 | 配置值 |
 | --- | --- |
-| `AI2B_MASTER_KEY` | 用 `openssl rand -base64 32` 生成。保存集成凭据后须保留同一主密钥。 |
+| `AI2B_MASTER_KEY` | 可选，仅用于读取旧版加密凭据。 |
 | `AI2B_DB_HOST`、`AI2B_DB_PORT` | Docker Desktop 上的宿主机默认使用 `host.docker.internal:3306`，远程库填写容器可达的地址。 |
 | `AI2B_DB_NAME`、`AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 首版库名填写 `ai2b`，并提供该库的用户名和密码。 |
 | `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
@@ -114,18 +114,18 @@ npm run dev
 
 ## Telegram / AI 接入
 
-1. 设置页填写配置，先保持关闭，确认保存至后端。Telegram 可先仅保存 Token，再打开机器人发送 `/start`，回页面获取并选择 Chat ID、确认保存；也可手填。Token/API Key 使用 AES-GCM 加密，不回传明文。
+1. 设置页填写配置，先保持关闭，确认保存至后端。Telegram 可先仅保存 Token，再打开机器人发送 `/start`，回页面获取并选择 Chat ID、确认保存；也可手填。Token/API Key 以明文保存在数据库，配置接口只返回是否已保存。
 2. 明确确认后执行 Telegram 连接/测试消息、AI 连接/回复测试；即使自动功能关闭，手动测试也会真实联网，可能发送消息或产生费用。
 3. 确认接收人后，可在 Telegram 设置启用实时通知并选择 P1 及以上。当前规则命中属于 P1，发送结果可在「信号历史」查看。
 4. 启用手动 AI 分析后，在事件详情确认发送该事件证据并生成报告；模型输出需人工核实。
 
-开发主密钥默认首次保存时创建于 `~/.ai2b/integration.key`（0600），须与数据库分别备份。生产 profile 必须注入稳定的 `AI2B_MASTER_KEY`，通过 `mvn -f backend/pom.xml clean package` 打包，再显式激活 prod。JAR 始终排除本地 dev 配置。
+
 
 在面板中填写 AI 服务的 Base URL。公网服务使用 HTTPS，后端所在环境的回环地址也支持 HTTP。完整配置见[集成说明](docs/INTEGRATIONS.md)。
 
 ## 后续开发与接入
 
-1. **先验真实环境：** MySQL 首版初始化、主密钥备份恢复、长期采集、用户确认的 Telegram/AI 联调。
+1. **先验真实环境：** MySQL 首版初始化、长期采集、用户确认的 Telegram/AI 联调。
 2. **再补安全与运维：** 完整认证、通知人工核对/重试、队列监控、部署与恢复。
 3. **完善 P0：** 自选、ticker/更多币种、规则编辑与版本切换、RVOL/OI/资金费率规则及完整业务验收。
 4. **按需扩展：** Telegram Bot 查询、自动/异步 AI 报告、历史效果统计与回测；现货、订单簿、链上数据须先核实授权与成本。

@@ -14,12 +14,12 @@ afterEach(() => { wrapper?.unmount(); wrapper = undefined; localStorage.clear();
 describe('server-backed integration settings', () => {
   it('loads masked configuration without filling or persisting secrets', async () => {
     wrapper = mount(IntegrationSettings, { props: { kind: 'telegram' } }); await flushPromises()
-    expect(wrapper.text()).toContain('服务端已加密保存')
+    expect(wrapper.text()).toContain('服务端已保存')
     expect((wrapper.get('#telegram-token').element as HTMLInputElement).value).toBe('')
     expect(wrapper.findAll('button').find(b => b.text() === '发送测试消息')!.attributes('disabled')).toBeUndefined()
     expect(localStorage.length).toBe(0)
   })
-  it('requires confirmation before submitting a new encrypted server configuration', async () => {
+  it('requires confirmation before submitting a new server configuration', async () => {
     wrapper = mount(IntegrationSettings, { props: { kind: 'telegram' } }); await flushPromises()
     await wrapper.get('#telegram-token').setValue('123456789:abcdefghijklmnopqrstuvw')
     await wrapper.get('[aria-label="启用真实 Telegram 预警"]').setValue(true)

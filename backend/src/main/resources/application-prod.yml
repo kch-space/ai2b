@@ -6,11 +6,6 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 
-# Production must supply a stable 32-byte base64 encryption key; no development key is bundled.
-integrations:
-  master-key: ${AI2B_MASTER_KEY}
-  key-file: ${AI2B_KEY_FILE:${user.home}/.ai2b/integration.key}
-
 server:
   servlet:
     session:

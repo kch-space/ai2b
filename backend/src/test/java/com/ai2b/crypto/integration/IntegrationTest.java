@@ -19,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest(properties="integrations.master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+@SpringBootTest
 @ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -33,16 +33,16 @@ class IntegrationTest {
     private final String token="123456789:abcdefghijklmnopqrstuvw";
     private Map<String,Object> tg(String chat) {return Map.of("chatId",chat,"minimumSeverity","P1","includeEvidence",true);}
     private Map<String,Object> ai() {return Map.of("baseUrl","https://api.openai.com/v1","model","test-model","temperature","0.2","maxTokens","1024");}
-    @Test void encryptedSecretsAreNeverReturnedAndBlankPreservesExplicitDeleteClears() throws Exception {
+    @Test void storedSecretsAreNeverReturnedAndBlankPreservesExplicitDeleteClears() throws Exception {
         var saved=configs.save("TELEGRAM",new IntegrationService.Update(0,false,tg("-1001"),token,false));
         assertThat(saved.toString()).doesNotContain(token);
-        assertThat(jdbc.queryForObject("SELECT secret_ciphertext FROM integration_config WHERE kind='TELEGRAM'",String.class)).doesNotContain(token);
+        assertThat(jdbc.queryForObject("SELECT secret_ciphertext FROM integration_config WHERE kind='TELEGRAM'",String.class)).isEqualTo("plain:" + token);
         assertThat(configs.secret(configs.ready("TELEGRAM",false))).isEqualTo(token);
         configs.save("TELEGRAM",new IntegrationService.Update(1,false,tg("-1001"),"",false));
         assertThat(configs.secret(configs.ready("TELEGRAM",false))).isEqualTo(token);
         assertThatThrownBy(()->configs.save("TELEGRAM",new IntegrationService.Update(0,false,tg("-1001"),null,false))).isInstanceOf(IntegrationException.class);
         configs.save("TELEGRAM",new IntegrationService.Update(2,false,tg("-1001"),null,true));
-        assertThat(configs.config("TELEGRAM").ciphertext()).isNull();
+        assertThat(configs.config("TELEGRAM").storedSecret()).isNull();
         mvc.perform(get("/api/v1/integrations")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(token))));
         assertThat(configs.audits().toString()).doesNotContain(token);
     }

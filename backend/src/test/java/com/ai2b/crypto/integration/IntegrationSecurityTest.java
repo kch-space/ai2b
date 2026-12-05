@@ -10,23 +10,21 @@ import org.junit.jupiter.api.io.TempDir;
 
 class IntegrationSecurityTest {
     @TempDir Path temp;
-    @Test void persistentVaultRoundTripsWithoutPlaintextAndRejectsLostOrSwappedKey() throws Exception {
-        Path path=temp.resolve("keys/integration.key");
-        var vault=new SecretVault("",path.toString());
-        String ciphertext=vault.encrypt("AI","test-secret");
-        assertThat(ciphertext).doesNotContain("test-secret");
-        assertThat(Files.getPosixFilePermissions(path)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
-        assertThat(new SecretVault("",path.toString()).decrypt("AI",ciphertext)).isEqualTo("test-secret");
-        assertThatThrownBy(()->new SecretVault("",path.toString()).decrypt("TELEGRAM",ciphertext)).isInstanceOf(IntegrationException.class);
-        Files.delete(path);
-        assertThatThrownBy(()->new SecretVault("",path.toString()).decrypt("AI",ciphertext)).isInstanceOf(IntegrationException.class);
-        assertThat(Files.exists(path)).isFalse();
-    }
-    @Test void vaultRejectsWorldReadableKeysAndBadEnvironmentKeys() throws Exception {
-        Path path=temp.resolve("key");Files.writeString(path,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        Files.setPosixFilePermissions(path,PosixFilePermissions.fromString("rw-r--r--"));
-        assertThatThrownBy(()->new SecretVault("",path.toString()).encrypt("AI","secret")).isInstanceOf(IntegrationException.class);
-        assertThatThrownBy(()->new SecretVault("invalid",path.toString()).encrypt("AI","secret")).isInstanceOf(IntegrationException.class);
+    @Test void readsNewPlaintextWithoutAnyKeyAndStillReadsLegacyCiphertext() throws Exception {
+        var file = temp.resolve("integration.key");
+        var vault = new SecretVault("", file.toString());
+        assertThat(vault.store("test-secret")).isEqualTo("plain:test-secret");
+        assertThat(vault.read("AI", "plain:test-secret")).isEqualTo("test-secret");
+        assertThat(file).doesNotExist();
+
+        String legacy = "AAAAAAAAAAAAAAAA:usIzSWATDg11K7FVWdDensa1A2VJpuwYL5bV";
+        assertThatThrownBy(() -> vault.read("AI", legacy)).isInstanceOf(IntegrationException.class);
+        Files.writeString(file, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        assertThat(vault.read("AI", legacy)).isEqualTo("test-secret");
+        assertThatThrownBy(() -> vault.read("TELEGRAM", legacy)).isInstanceOf(IntegrationException.class);
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+        assertThatThrownBy(() -> vault.read("AI", legacy)).isInstanceOf(IntegrationException.class);
     }
     @Test void acceptsCustomModelHostsAndRejectsPrivateDnsAddresses() throws Exception {
         var http=new SafeHttpTransport(new ObjectMapper());

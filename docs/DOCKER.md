@@ -17,7 +17,7 @@ docker run --rm -it ai2b-backend --hash-password
 
 配置根目录 `.env`：
 
-- `AI2B_MASTER_KEY` 用 `openssl rand -base64 32` 生成。已有集成凭据需要继续使用其原主密钥。
+- AI API Key 和 Telegram Bot Token 直接保存在数据库。仅在读取旧版加密凭据时需要原 `AI2B_MASTER_KEY`，也可以在面板重新填写凭据。
 - `AI2B_DB_HOST` 默认 `host.docker.internal`（Docker Desktop 指向宿主机），`AI2B_DB_PORT` 默认 `3306`，`AI2B_DB_NAME` 默认 `ai2b`。远程库或 Linux Docker Engine 可填写容器能访问的主机名或 IP。
 - `AI2B_DB_USERNAME` 和 `AI2B_DB_PASSWORD` 填写已有项目库的账号。确保 MySQL 监听容器可达的地址、数据库账号允许该来源，并具备项目库的读写权限。连接默认要求 TLS。
 - `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` 可复用原运行配置。密码和密钥只填本机文件。
@@ -34,7 +34,7 @@ mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 
 - 如果需要沿用预发布库的数据，先保留原库和备份，另行安排数据迁移。
 - 依次在 `frontend/` 和 `backend/` 执行 `docker compose down`，宿主机 MySQL 继续运行。
-- 配置已有数据库时保留匹配的集成加密主密钥。Compose 默认仅绑定宿主机回环地址。
+- 数据库与备份包含明文集成凭据。Compose 默认绑定宿主机回环地址。
 
 ## 从各自目录独立部署
 
