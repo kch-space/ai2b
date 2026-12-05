@@ -52,7 +52,6 @@ docker run --rm -it ai2b-backend --hash-password
 | `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
 | `AI2B_PANEL_BIND_IP`、`AI2B_PANEL_PORT` | 默认监听 `127.0.0.1:8081`。设为 `0.0.0.0` 可监听宿主机所有 IPv4 网卡。 |
 | `AI2B_BACKEND_PORT`、`AI2B_API_UPSTREAM` | 后端容器监听端口默认 `8080`。上游默认 `http://backend:<后端端口>`，可填写含路径前缀的完整 URL。 |
-| `AI2B_PANEL_ORIGIN` | 从其他设备访问时填写浏览器使用的面板地址，如 `http://192.168.1.10:8081`，供集成设置校验来源。 |
 
 部署前，在仓库根目录用 MySQL 管理账号执行一次初始化 SQL。
 

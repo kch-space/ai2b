@@ -36,7 +36,7 @@ class TelegramDiscoveryTest {
         updates("[]");
         var controller = new IntegrationController(configs, clients,
                 Clock.fixed(Instant.parse("2026-11-28T00:00:00Z"), ZoneOffset.UTC));
-        mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new LocalAdminGuard()).build();
+        mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new IntegrationWriteGuard()).build();
     }
 
     private void updates(String result) throws Exception {

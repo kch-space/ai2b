@@ -30,7 +30,6 @@ class PanelSecurityTest {
     static void credentials(DynamicPropertyRegistry registry) {
         String hash = new BCryptPasswordEncoder(10).encode(PASSWORD);
         registry.add("auth.password-hash", () -> hash);
-        registry.add("integrations.panel-origin", () -> "https://panel.example");
     }
 
     @Test
@@ -60,7 +59,7 @@ class PanelSecurityTest {
         mvc.perform(get("/api/v1/integrations").session(session).with(this::viaPanelProxy))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/integrations").session(session).header("Origin", "https://outside.example")
-                .with(this::viaPanelProxy)).andExpect(status().isForbidden());
+                .with(this::viaPanelProxy)).andExpect(status().isOk());
         mvc.perform(post("/api/v1/integrations/telegram/test/send").session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN", token))
@@ -69,7 +68,7 @@ class PanelSecurityTest {
         String freshToken = token(mvc.perform(get("/api/v1/auth/csrf").session(session))
                 .andReturn().getResponse().getContentAsString());
         mvc.perform(put("/api/v1/integrations/ai").session(session).with(this::viaPanelProxy)
-                .header("Origin", "https://panel.example").header("X-CSRF-TOKEN", freshToken)
+                .header("Origin", "null").header("X-CSRF-TOKEN", freshToken)
                 .header("X-AI2B-Action", "integration-admin").contentType("application/json")
                 .content("""
                         {"version":0,"enabled":false,"settings":{"baseUrl":"https://api.openai.com/v1",

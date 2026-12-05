@@ -58,15 +58,13 @@ docker compose up -d --wait
 
 ## 从其他设备访问面板
 
-在根目录 `.env` 中配置前端端口绑定。可以绑定宿主机特定的局域网 IP，或用 `0.0.0.0` 监听所有 IPv4 网卡。将示例中的地址改成浏览器实际访问的宿主机地址。
+在根目录 `.env` 中配置前端端口绑定。可以绑定宿主机特定的局域网 IP，或用 `0.0.0.0` 监听所有 IPv4 网卡。改完后在 `frontend/` 执行 `docker compose up -d`，然后在浏览器打开宿主机的局域网 IP 和面板端口。
 
 ```dotenv
 AI2B_PANEL_BIND_IP=0.0.0.0
 AI2B_PANEL_PORT=8081
-AI2B_PANEL_ORIGIN=http://192.168.1.10:8081
 ```
 
-浏览器访问 `AI2B_PANEL_ORIGIN` 对应的地址。该变量用于后端校验集成设置的访问来源，只有绑定 IP 或端口变化时更新前端容器，来源变化时也更新后端容器。后端继续通过共享 Docker 网络提供 API。
 
 ## 后端监听端口与前端上游
 
@@ -75,5 +73,3 @@ AI2B_PANEL_ORIGIN=http://192.168.1.10:8081
 需要访问另一个域名、端口或挂载路径时，在根目录 `.env` 设置完整的 `AI2B_API_UPSTREAM`，例如 `https://api.example.com/panel`。浏览器继续请求同源的 `/api/...`，Nginx 将其转发到 `https://api.example.com/panel/api/...`。查询参数会一并传递。所配的上游也需提供健康检查路由，例如 `/panel/actuator/health`。
 
 升级到支持这些配置的前端镜像时需要构建一次。之后修改端口时，依次在 `backend/` 和 `frontend/` 执行 `docker compose up -d --wait`。只修改上游 URL 时，更新前端容器即可。
-
-公网 HTTPS 在代理层终止 TLS 时，`AI2B_PANEL_ORIGIN` 应填写浏览器实际访问的 HTTPS 源。代理需保留该地址的 `Host`，如使用非默认端口也需保留端口。修改后重新创建后端容器。

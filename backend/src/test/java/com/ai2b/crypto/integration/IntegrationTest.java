@@ -61,13 +61,10 @@ class IntegrationTest {
         var values=new HashMap<>(ai());values.put("maxTokens","0");
         assertThatThrownBy(()->configs.save("AI",new IntegrationService.Update(0,false,values,"key",false))).isInstanceOf(IntegrationException.class);
     }
-    @Test void localGuardRejectsRemoteOriginAndMissingExplicitHeaders() throws Exception {
+    @Test void writesRequireExplicitIntentButDoNotDependOnPanelOrigin() throws Exception {
         String body=mapper.writeValueAsString(new IntegrationService.Update(0,false,tg("-1001"),token,false));
         mvc.perform(put("/api/v1/integrations/telegram").contentType("application/json").content(body)).andExpect(status().isForbidden());
-        mvc.perform(put("/api/v1/integrations/telegram").header("X-AI2B-Action","integration-admin").header("Origin","https://evil.example").contentType("application/json").content(body)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/integrations").with(r->{r.setRemoteAddr("10.0.0.5");return r;})).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/integrations").with(r->{r.setServerName("evil.example");return r;})).andExpect(status().isForbidden());
-        mvc.perform(put("/api/v1/integrations/telegram").header("X-AI2B-Action","integration-admin").header("Origin","http://127.0.0.1:5173").contentType("application/json").content(body))
+        mvc.perform(put("/api/v1/integrations/telegram").header("X-AI2B-Action","integration-admin").header("Origin","null").contentType("application/json").content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.secretConfigured").value(true));
         verify(http,never()).request(anyString(),anyString(),any(),any(),anyBoolean());
     }

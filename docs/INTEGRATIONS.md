@@ -53,7 +53,7 @@ Telegram 默认关闭。当前 P1 规则命中可在设置中启用自动通知�
 
 生产 profile 必须设置 `AI2B_MASTER_KEY`（32 字节随机值的 Base64，例如通过 `openssl rand -base64 32` 在你自己的终端生成；不要粘贴到聊天）。开发也可设置此环境变量替代文件。可用 `AI2B_KEY_FILE` 改本机文件位置；生产打包排除 dev 配置。
 
-集成管理 API 限制回环来源、localhost Host、可信本机 Origin，并要求写操作 JSON 与 `X-AI2B-Action: integration-admin`。禁止跨站请求、不开放 CORS；**这不是完整用户认证**，不要改为公网监听或通过反向代理暴露；同一 OS 用户的恶意本地程序不在防护范围。
+集成管理 API 需要管理员会话。写入需要 CSRF 令牌、JSON 请求体与 `X-AI2B-Action: integration-admin`。
 
 ## AI 外部地址与 SSRF 防护
 
