@@ -10,3 +10,9 @@ spring:
 integrations:
   master-key: ${AI2B_MASTER_KEY}
   key-file: ${AI2B_KEY_FILE:${user.home}/.ai2b/integration.key}
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true

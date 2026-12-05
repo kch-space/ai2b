@@ -234,3 +234,5 @@ td { padding: 16px 12px; border-bottom: 1px solid #253349; }
 .telegram-chat-candidate p { margin: 6px 0; }
 .telegram-chat-candidate button { flex-shrink: 0; }
 @media (max-width: 640px) { .telegram-chat-candidate { align-items: flex-start; flex-direction: column; } }
+
+.session-actions { display: flex; align-items: center; gap: 12px; }

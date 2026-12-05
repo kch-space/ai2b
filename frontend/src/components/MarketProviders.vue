@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { panelFetch } from '../api/session'
 import { readPreferences } from '../settings/preferences'
 
 const props = defineProps<{ overview?: boolean }>()
@@ -23,6 +24,11 @@ const headings: Record<string, string> = {
 const statuses: Record<string, string> = {
   OK: '采集成功', WAITING: '等待采集', NOT_CONFIGURED: '待配置 API Key', ERROR: '采集失败', UNSUPPORTED: '标的不支持',
 }
+function statusLabel(feed: Feed) {
+  if (feed.attempt.status === 'WAITING' && feed.snapshot) return '已有快照 · 等待更新'
+  return statuses[feed.attempt.status] ?? feed.attempt.status
+}
+
 const feeds = ref<Feed[]>([])
 const missingProviders = computed(() => [...new Set(feeds.value
   .filter(feed => feed.attempt.status === 'NOT_CONFIGURED').map(feed => feed.provider))])
@@ -57,7 +63,7 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const response = await fetch(props.overview ? '/api/v1/market-providers?summary=true' : '/api/v1/market-providers', { signal: request.signal, cache: 'no-store' })
+    const response = await panelFetch(props.overview ? '/api/v1/market-providers?summary=true' : '/api/v1/market-providers', { signal: request.signal, cache: 'no-store' })
     if (!response.ok) throw new Error()
     const result = await response.json() as { feeds: Feed[]; symbols: string[]; signals: Signal[] }
     if (controller === request) { feeds.value = result.feeds; symbols.value = result.symbols; signals.value = result.signals }
@@ -75,7 +81,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
 
 <template>
   <div class="page-heading">
-    <div><h1>{{ overview ? '市场概览' : '第三方数据源' }}</h1><p v-if="!overview" class="page-description">行情与合约指标每 5 分钟采集一次。</p></div>
+    <div><h1>{{ overview ? '市场概览' : '第三方数据源' }}</h1><p v-if="!overview" class="page-description">行情与合约指标约每 5 分钟采集，永续合约覆盖每 24 小时更新。</p></div>
     <button :disabled="loading" @click="refresh">{{ overview ? '刷新概览' : '刷新状态' }}</button>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -94,7 +100,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
       <thead><tr><th>数据</th><th>供应商</th><th>状态</th><th>快照时间（UTC+8）</th><th>下次允许请求</th></tr></thead>
       <tbody><tr v-for="feed in diagnosticFeeds" :key="feed.id">
         <td>{{ headings[feed.id] }}</td><td>{{ feed.provider }}</td>
-        <td>{{ statuses[feed.attempt.status] }}<small v-if="feed.attempt.error"> · {{ feed.attempt.error }}</small></td>
+        <td>{{ statusLabel(feed) }}<small v-if="feed.attempt.error"> · {{ feed.attempt.error }}</small></td>
         <td>{{ time(feed.snapshot?.collectedAt) }}</td><td>{{ time(feed.attempt.retryAt) }}</td>
       </tr></tbody>
     </table></div>
@@ -114,7 +120,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
     </table></div>
   </section>
   <section v-if="overview && futuresConfigured && signals.length" class="panel">
-    <h2>放量与 OI 联动 · Coinalyze</h2>
+    <div class="panel-heading"><h2>放量与 OI 联动 · Coinalyze</h2><a class="text-link" href="#/signals">查看信号历史 →</a></div>
     <p class="note">影子规则，使用闭合 5 分钟数据。成交量达到前 12 根均量的 2 倍，且 USD 名义持仓量变化达到 5% 时命中。</p>
     <div class="provider-table"><table>
       <thead><tr><th>永续合约</th><th>状态</th><th>窗口起点（UTC+8）</th><th>成交量倍数</th><th>OI 变化（%）</th></tr></thead>

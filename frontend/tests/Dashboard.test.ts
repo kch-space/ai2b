@@ -60,6 +60,19 @@ describe('third-party dashboard', () => {
     expect(fetch).toHaveBeenCalledWith('/api/v1/market-providers', expect.any(Object))
   })
 
+  it('distinguishes a stored coverage snapshot from a feed waiting for its first collection', async () => {
+    mockFeeds([
+      feed('future-markets', 'Coinalyze', 'WAITING', { collectedAt, data: [] }),
+      feed('ohlcv-history', 'Coinalyze', 'WAITING'),
+    ])
+    const wrapper = mount(MarketProviders)
+    wrappers.push(wrapper)
+    await flushPromises()
+    const [coverage, history] = wrapper.findAll('tbody tr')
+    expect(coverage?.text()).toContain('已有快照 · 等待更新')
+    expect(history?.text()).toContain('等待采集')
+  })
+
   it('uses the saved overview refresh interval', async () => {
     vi.useFakeTimers()
     savePreferences({ ...defaults(), refreshSeconds: 15 })

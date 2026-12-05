@@ -8,13 +8,13 @@
 
 | 模块 | 当前能力 |
 | --- | --- |
-| 工程与数据 | Java 21 / Spring Boot、Vue 3 / TypeScript、MySQL、Flyway V1–V7、本机健康检查 |
+| 工程与数据 | Java 21 / Spring Boot、Vue 3 / TypeScript、MySQL、Flyway V1–V8、本机健康检查 |
 | 第三方行情 | CoinGecko 现货行情，Coinalyze 永续合约覆盖、K 线、OI、费率、多空比和爆仓 |
-| 信号与事件 | 概览显示 Coinalyze 放量与 OI 影子信号 |
+| 信号与事件 | 概览显示 Coinalyze 放量与 OI 影子信号，支持采集记录与快照回放 |
 | Telegram | 加密配置、连接验证、Chat ID 发现、手动测试 |
 | AI | OpenAI-compatible 连接与回复测试，配置与手动测试 |
 
-Binance 采集、同步接口和价格规则已下线。V7 清理已退役的 Binance 行情、事件、通知任务和事件分析报告表，保留第三方快照、集成配置及配置操作审计。第三方影子信号尚未入库或自动发送。真实供应商与长期采集仍待验收。
+Binance 采集、同步接口和价格规则已下线。V7 清理已退役的 Binance 行情、事件、通知任务和事件分析报告表，保留第三方快照、集成配置及配置操作审计。V8 保留第三方信号的判定记录。自动通知尚未接入。真实供应商与长期采集仍待验收。
 
 ## 页面导航
 
@@ -22,9 +22,67 @@ Binance 采集、同步接口和价格规则已下线。V7 清理已退役的 Bi
 | --- | --- | --- |
 | 概览 | `/#/` | CoinGecko 现货行情、Coinalyze 放量与 OI 信号 |
 | 数据源 | `/#/providers` | Key 配置提示、采集诊断、合约覆盖和样本 |
+| 信号历史 | `/#/signals` | 按合约、判定和时间查询，展开证据或回放当前快照 |
 | 设置 | `/#/settings` | 显示偏好、Telegram、AI、系统与规则；真实操作二次确认 |
 
-## Mac 本地启动
+面板需要单管理员登录。首次启动前生成密码哈希并配置后端，见 [面板登录](docs/AUTH.md)。
+
+## Docker Compose 部署与启动
+
+需要 Docker Engine 和 Docker Compose 2.20.3 或更新版本。前端、后端独立构建，共用仓库根目录的 `.env`。后端包含 Spring Boot 和 MySQL 两个服务，前端由 Nginx 托管并转发 `/api/`。
+
+### 1. 首次配置
+
+在仓库根目录执行：
+
+```bash
+cp -n .env.example .env
+chmod 600 .env
+docker build -t ai2b-backend ./backend
+docker run --rm -it ai2b-backend --hash-password
+```
+
+在交互式终端输入面板密码，将生成的哈希填入根目录 `.env` 的 `AI2B_ADMIN_PASSWORD_HASH='...'`，保留单引号。默认用户名为 `admin`。
+
+| 环境变量 | 配置值 |
+| --- | --- |
+| `AI2B_MASTER_KEY` | 用 `openssl rand -base64 32` 生成。保存集成凭据后须保留同一主密钥。 |
+| `AI2B_DB_PASSWORD`、`AI2B_DB_ROOT_PASSWORD` | 分别用 `openssl rand -hex 24` 生成独立密码。 |
+| `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
+| `AI2B_PANEL_PORT` | 默认 `8081`，可按需修改本机面板端口。 |
+
+### 2. 分开启动前后端
+
+终端一，从仓库根目录启动后端和 MySQL：
+
+```bash
+cd backend
+docker compose build
+docker compose up -d --wait
+```
+
+终端二，从仓库根目录启动前端：
+
+```bash
+cd frontend
+docker compose build
+docker compose up -d --wait
+```
+
+默认访问 [本机面板](http://127.0.0.1:8081/)。后端会创建共享网络，前端加入该网络后即可访问 API。只更新一端时，在对应目录重新执行构建和启动命令。
+
+### 3. 一键启动与停止
+
+也可以在仓库根目录统一启动三个服务：
+
+```bash
+docker compose up -d --build --wait
+docker compose ps
+```
+
+两种方式择一使用。统一启动时在根目录执行 `docker compose down`。分开启动时，在前端、后端目录依次执行该命令。普通停止会保留 MySQL 数据卷，Flyway 会在后端启动时应用迁移。默认使用独立的容器数据库卷，现有开发库的数据需要另行迁入。面板默认只绑定本机，MySQL 端口仅在容器网络内使用。 [部署细节](docs/DOCKER.md)
+
+## Mac 本地开发启动
 
 需要 JDK 21、Maven 3.8.9+、npm 10+、MySQL 8.0.16+（支持 TLS）。Node.js 支持 22.22.2+（22.x）或 24.15+；本机已验证 Node 26.5.0，见 `frontend/.node-version`。
 
@@ -35,7 +93,7 @@ cp backend/src/main/resources/application-dev.yml.example backend/src/main/resou
 chmod 600 backend/src/main/resources/application-dev.yml
 ```
 
-已有开发库不重新初始化；启动时 Flyway 自动升级到 V5，建议先备份。新库按[开发说明](docs/DEVELOPMENT.md#数据库配置与首次初始化)初始化。**文档更新不会执行迁移或外部请求。**
+已有开发库由 Flyway 在应用启动时自动应用当前迁移。新库按[开发说明](docs/DEVELOPMENT.md#数据库配置与首次初始化)初始化。
 
 ```bash
 # 终端一：仓库根目录，默认 dev；IDEA 也可直接运行主类
@@ -51,7 +109,7 @@ npm run dev
 
 首页：http://127.0.0.1:5173 · 应用健康：http://127.0.0.1:8080/api/v1/health · 数据库健康：http://127.0.0.1:8080/actuator/health
 
-首次启动/重启后，预警需至少 6 根新实时 K 线预热。前后端仅监听本机；本机接口保护不等于完整认证，不直接开放公网。
+前后端默认监听本机，面板数据接口需要管理员会话。
 
 ## Telegram / AI 接入
 

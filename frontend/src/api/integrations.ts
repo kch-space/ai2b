@@ -1,3 +1,5 @@
+import { panelFetch } from './session'
+
 export type IntegrationKind = 'telegram' | 'ai'
 export interface IntegrationConfig {
   kind: 'TELEGRAM' | 'AI'; version: number; enabled: boolean; secretConfigured: boolean; settings: Record<string, string | boolean>
@@ -7,7 +9,7 @@ export interface IntegrationOverview { audit?: IntegrationAudit[]; telegram: Int
 export interface TelegramChat { chatId: string; type: 'private' | 'group' | 'supergroup'; title: string; username: string; lastMessageAt: string }
 export interface IntegrationResult { success: boolean; message: string; reply?: string; messageId?: string; botUsername?: string; modelAvailable?: boolean; chats?: TelegramChat[] }
 async function request(path: string, signal: AbortSignal, method = 'GET', body?: unknown): Promise<unknown> {
-  const response = await fetch(`/api/v1/integrations${path}`, { method, signal, cache: 'no-store',
+  const response = await panelFetch(`/api/v1/integrations${path}`, { method, signal, cache: 'no-store',
     headers: { Accept: 'application/json', ...(method !== 'GET' ? { 'Content-Type': 'application/json', 'X-AI2B-Action': 'integration-admin' } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   const data: unknown = await response.json().catch(() => null)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Dashboard from './components/Dashboard.vue'
+import SignalHistoryPage from './components/SignalHistoryPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import MarketProviders from './components/MarketProviders.vue'
 import { getHealth, type HealthResponse } from './api/health'
@@ -15,10 +16,10 @@ function currentRoute() {
 }
 const route = ref(currentRoute())
 const section = computed(() => route.value === '#/providers' ? 'providers'
-  : /^#\/settings(?:\/|$)/.test(route.value) ? 'settings'
+  : route.value === '#/signals' ? 'signals' : /^#\/settings(?:\/|$)/.test(route.value) ? 'settings'
     : ['', '#', '#/'].includes(route.value) ? 'home' : 'missing')
 const nav = [{ key: 'home', href: '#/', label: '概览', icon: '◫' },
-  { key: 'providers', href: '#/providers', label: '数据源', icon: '◈' }, { key: 'settings', href: '#/settings', label: '设置', icon: '⚙' }]
+  { key: 'providers', href: '#/providers', label: '数据源', icon: '◈' }, { key: 'signals', href: '#/signals', label: '信号历史', icon: '◎' }, { key: 'settings', href: '#/settings', label: '设置', icon: '⚙' }]
 function updateRoute() { route.value = currentRoute() }
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const health = ref<HealthResponse | null>(null)
@@ -59,6 +60,7 @@ onUnmounted(() => { disposed = true; controller?.abort(); window.removeEventList
     <div class="workspace-body">
       <header class="workspace-header">
         <span class="breadcrumb">工作空间 <span>/</span> {{ nav.find(n => n.key === section)?.label ?? '页面' }}</span>
+        <div class="session-actions">
         <details class="connection-popover">
           <summary><span class="status-dot" :class="state" aria-hidden="true"></span>{{ state === 'ready' ? '后端服务已连接' : state === 'loading' ? '正在检查后端服务…' : '后端暂不可用' }}</summary>
           <div class="connection-content">
@@ -68,10 +70,13 @@ onUnmounted(() => { disposed = true; controller?.abort(); window.removeEventList
             <button data-testid="check-backend" :disabled="state === 'loading'" @click="checkBackend">重新检测</button>
           </div>
         </details>
+        <slot name="session" />
+        </div>
       </header>
       <main class="page-content">
         <Dashboard v-if="section === 'home'" />
         <MarketProviders v-else-if="section === 'providers'" />
+        <SignalHistoryPage v-else-if="section === 'signals'" />
         <SettingsPage v-else-if="section === 'settings'" />
         <section v-else class="panel"><h1>页面不存在</h1><p class="note">该地址尚未提供功能。</p><a class="text-link" href="#/">返回概览 →</a></section>
       </main>

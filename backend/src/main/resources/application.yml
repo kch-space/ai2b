@@ -24,6 +24,15 @@ spring:
 server:
   address: 127.0.0.1
   port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: AI2B_SESSION
+        http-only: true
+        same-site: strict
+        secure: ${AI2B_SECURE_COOKIE:false}
 
 management:
   endpoints:
@@ -36,8 +45,8 @@ management:
 
 market:
   providers:
-    coingecko-key: ${COINGECKO_DEMO_API_KEY:}
-    coinalyze-key: ${COINALYZE_API_KEY:}
+    coingecko-key: ${COINGECKO_DEMO_API_KEY:CG-hxazNkUi6HgUi9VhmrqEDUBp}
+    coinalyze-key: ${COINALYZE_API_KEY:3672417e-f91d-4e38-a15b-3e65a4692ef9}
     coinalyze-symbols: ${COINALYZE_SYMBOLS:BTCUSDT_PERP.A,ETHUSDT_PERP.A}
 # Only local administration. Real integrations are disabled until explicitly saved/enabled.
 integrations:
@@ -45,3 +54,7 @@ integrations:
   key-file: ${AI2B_KEY_FILE:${user.home}/.ai2b/integration.key}
   ai-allowed-hosts: ${AI2B_AI_ALLOWED_HOSTS:api.openai.com}
   allow-local-ai: ${AI2B_ALLOW_LOCAL_AI:false}
+
+auth:
+  username: ${AI2B_ADMIN_USERNAME:admin}
+  password-hash: ${AI2B_ADMIN_PASSWORD_HASH:$2a$10$2FCYX96P3WmxoOdm3FOsIO/OJiG.ZtzJgHNqT5yZT380ZXAg0A1iW}

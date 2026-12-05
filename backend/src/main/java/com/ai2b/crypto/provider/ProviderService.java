@@ -26,7 +26,9 @@ import org.springframework.stereotype.Service;
 class ProviderService {
     static final String COINS = "coins";
     static final String COVERAGE = "future-markets";
-    static final List<String> HISTORY = List.of("ohlcv-history", "open-interest-history", "funding-rate-history",
+    static final String CANDLES = "ohlcv-history";
+    static final String OPEN_INTEREST = "open-interest-history";
+    static final List<String> HISTORY = List.of(CANDLES, OPEN_INTEREST, "funding-rate-history",
             "long-short-ratio-history", "liquidation-history");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_.-]{1,80}");
     private static final HttpUrl GECKO = HttpUrl.get("https://api.coingecko.com/api/v3/coins/markets");
@@ -36,6 +38,7 @@ class ProviderService {
     private final ObjectMapper mapper;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final SignalHistory signalHistory;
     private final String geckoKey;
     private final String coinalyzeKey;
     private final List<String> symbols;
@@ -47,7 +50,7 @@ class ProviderService {
     record Feed(String id, String provider, Attempt attempt, Snapshot snapshot) {}
     record Overview(List<String> symbols, List<Feed> feeds, List<ProviderSignal> signals) {}
 
-    ProviderService(ProviderHttpClient http, ObjectMapper mapper, JdbcTemplate jdbc, Clock clock,
+    ProviderService(ProviderHttpClient http, ObjectMapper mapper, JdbcTemplate jdbc, Clock clock, SignalHistory signalHistory,
             @Value("${market.providers.coingecko-key:}") String geckoKey,
             @Value("${market.providers.coinalyze-key:}") String coinalyzeKey,
             @Value("${market.providers.coinalyze-symbols:BTCUSDT_PERP.A,ETHUSDT_PERP.A}") String symbols) {
@@ -55,6 +58,7 @@ class ProviderService {
         this.mapper = mapper;
         this.jdbc = jdbc;
         this.clock = clock;
+        this.signalHistory = signalHistory;
         this.geckoKey = geckoKey.strip();
         this.coinalyzeKey = coinalyzeKey.strip();
         this.symbols = Arrays.stream(symbols.split(",")).map(String::strip).distinct().toList();
@@ -81,9 +85,15 @@ class ProviderService {
         });
     }
 
-    @Scheduled(initialDelay = 30000, fixedDelay = 300000)
+    @Scheduled(initialDelay = 30000, fixedRate = 300000)
     void collectFutures() {
-        if (coinalyzeKey.isEmpty() || clock.instant().isBefore(coinalyzePausedUntil)) return;
+        if (coinalyzeKey.isEmpty()) return;
+        long window = ProviderSignal.latestClosedWindow(clock.instant());
+        if (!clock.instant().isBefore(coinalyzePausedUntil)) refreshFutures(window);
+        signalHistory.record(evaluateWindows(window, window), clock.instant());
+    }
+
+    private void refreshFutures(long window) {
         Snapshot coverage = load(COVERAGE);
         if (coverage == null || coverage.collectedAt().isBefore(clock.instant().minus(1, ChronoUnit.DAYS))) {
             update(COVERAGE, () -> {
@@ -107,7 +117,7 @@ class ProviderService {
                 attempts.put(feed, new Attempt("UNSUPPORTED", clock.instant(), null, "选定标的没有可用的该类数据"));
                 continue;
             }
-            update(feed, () -> history(feed, eligible));
+            update(feed, () -> history(feed, eligible, window));
         }
     }
 
@@ -125,8 +135,7 @@ class ProviderService {
         }).toList();
     }
 
-    private JsonNode history(String feed, List<String> eligible) {
-        long end = clock.instant().getEpochSecond() / 300 * 300 - 300;
+    private JsonNode history(String feed, List<String> eligible, long end) {
         long start = end - 287 * 300;
         var url = COINALYZE.newBuilder().addPathSegment(feed)
                 .addQueryParameter("symbols", String.join(",", eligible)).addQueryParameter("interval", "5min")
@@ -218,6 +227,22 @@ class ProviderService {
         } catch (java.io.IOException invalid) {
             throw new IllegalStateException("数据源快照格式异常");
         }
+    }
+
+    List<ProviderSignal> evaluateWindows(long start, long end) {
+        Snapshot candles = load(CANDLES);
+        Snapshot oi = load(OPEN_INTEREST);
+        return ProviderSignal.evaluateWindows(symbols, candles == null ? null : candles.data(),
+                oi == null ? null : oi.data(), start, end);
+    }
+
+    List<ProviderSignal> replay() {
+        Snapshot candles = load(CANDLES);
+        Snapshot oi = load(OPEN_INTEREST);
+        if (candles == null || oi == null) return List.of();
+        long end = ProviderSignal.latestClosedWindow(clock.instant());
+        return ProviderSignal.evaluateWindows(symbols, candles.data(), oi.data(),
+                end - 287L * ProviderSignal.BAR_SECONDS, end);
     }
 
     Overview overview(boolean summary) {

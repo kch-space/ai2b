@@ -27,13 +27,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
 @Transactional
 class ProviderServiceTest {
     private static final String SYMBOL = "BTCUSDT_PERP.A";
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-05T08:02:00Z"), ZoneOffset.UTC);
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private SignalHistory signalHistory;
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     private final ProviderHttpClient http = mock(ProviderHttpClient.class);
@@ -107,7 +108,16 @@ class ProviderServiceTest {
         service.collectFutures();
         var overview = service.overview(false);
         assertThat(overview.signals()).containsExactly(
-                new ProviderSignal(SYMBOL, "MATCH", Instant.ofEpochSecond(target), "2", "0.05"));
+                new ProviderSignal(SYMBOL, "MATCH", Instant.ofEpochSecond(target), "2", "0.05", 1, "COMPLETE",
+                        new ProviderSignal.Evidence("20", java.util.Collections.nCopies(12, "10"), "100", "105")));
+        var before = Instant.ofEpochSecond(target - 300);
+        var after = Instant.ofEpochSecond(target + 300);
+        var recorded = signalHistory.page(SYMBOL, "MATCH", before, after, 1, 30);
+        assertThat(recorded.items()).hasSize(1);
+        assertThat(recorded.items().getFirst().signal()).isEqualTo(overview.signals().getFirst());
+        service.collectFutures();
+        assertThat(service("","dummy-coinalyze").replay()).contains(overview.signals().getFirst());
+        assertThat(signalHistory.page(SYMBOL, "", before, after, 1, 30).total()).isEqualTo(1);
         var snapshot = overview.feeds().stream().filter(feed -> feed.id().equals("ohlcv-history"))
                 .findFirst().orElseThrow().snapshot();
         assertThat(snapshot.data().get(0).path("history").size()).isEqualTo(13);
@@ -121,6 +131,6 @@ class ProviderServiceTest {
     }
 
     private ProviderService service(String gecko, String coinalyze) {
-        return new ProviderService(http, mapper, jdbc, CLOCK, gecko, coinalyze, SYMBOL);
+        return new ProviderService(http, mapper, jdbc, CLOCK, signalHistory, gecko, coinalyze, SYMBOL);
     }
 }

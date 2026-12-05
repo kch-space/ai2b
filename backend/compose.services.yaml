@@ -1,0 +1,55 @@
+services:
+  db:
+    image: mysql:8.4
+    networks: [database]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: crypto_intelligence
+      MYSQL_USER: ai2b
+      MYSQL_PASSWORD: ${AI2B_DB_PASSWORD:?Set AI2B_DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${AI2B_DB_ROOT_PASSWORD:?Set AI2B_DB_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+
+  backend:
+    build: ./backend
+    networks: [panel, database]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "${AI2B_SECURE_COOKIE:-false}"
+      DB_HOST: db
+      DB_NAME: crypto_intelligence
+      DB_USERNAME: ai2b
+      DB_PASSWORD: ${AI2B_DB_PASSWORD:?Set AI2B_DB_PASSWORD in .env}
+      AI2B_ADMIN_USERNAME: ${AI2B_ADMIN_USERNAME:-admin}
+      AI2B_ADMIN_PASSWORD_HASH: ${AI2B_ADMIN_PASSWORD_HASH:?Set AI2B_ADMIN_PASSWORD_HASH in .env}
+      AI2B_MASTER_KEY: ${AI2B_MASTER_KEY:?Set AI2B_MASTER_KEY in .env}
+      INTEGRATIONS_PANEL_ORIGIN: "http://127.0.0.1:${AI2B_PANEL_PORT:-8081}"
+      AI2B_AI_ALLOWED_HOSTS: ${AI2B_AI_ALLOWED_HOSTS:-api.openai.com}
+      COINGECKO_DEMO_API_KEY: ${COINGECKO_DEMO_API_KEY:-}
+      COINALYZE_API_KEY: ${COINALYZE_API_KEY:-}
+      COINALYZE_SYMBOLS: ${COINALYZE_SYMBOLS:-BTCUSDT_PERP.A,ETHUSDT_PERP.A}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  mysql_data:
+
+networks:
+  database:
+    internal: true

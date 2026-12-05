@@ -1,0 +1,7 @@
+name: ai2b
+include:
+  - path: compose.services.yaml
+    project_directory: ..
+networks:
+  panel:
+    name: ai2b_panel
