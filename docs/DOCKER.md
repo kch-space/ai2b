@@ -32,6 +32,14 @@ mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 
 后端默认连接 SQL 创建的 `ai2b` 库。后端启动和重启只连接已初始化的数据库。
 
+已有数据库升级到可配置扫描名单时，先在仓库根目录执行以下迁移。将 `ai2b` 换成实际库名。首次部署的初始化 SQL 已包含该表。
+
+```sh
+mysql -h 127.0.0.1 -u mysql_admin -p ai2b < backend/sql/migrations/001-scan-watchlist.sql
+```
+
+升级时保留当前 `COINALYZE_SYMBOLS`，新版首次读取会将它导入数据库。之后在「数据源 → 扫描范围」管理名单。
+
 - 数据库与备份包含明文集成凭据。Compose 默认绑定宿主机回环地址。
 
 ## 从根目录部署前后端

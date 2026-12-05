@@ -4,14 +4,18 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +23,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import okhttp3.HttpUrl;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -30,10 +36,8 @@ class ProviderService {
     static final String OPEN_INTEREST = "open-interest-history";
     static final List<String> HISTORY = List.of(CANDLES, OPEN_INTEREST, "funding-rate-history",
             "long-short-ratio-history", "liquidation-history");
-    // Two signal feeds plus three auxiliary feeds consume at most 37 calls per round.
-    private static final int MAX_SYMBOLS = 8;
-    private static final int MAX_AUXILIARY_SYMBOLS = 7;
-    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_.-]{1,80}");
+    private static final int MAX_AUXILIARY_SYMBOLS = 12;
+    private static final int COINALYZE_CALLS_PER_MINUTE = 40;
     private static final HttpUrl GECKO = HttpUrl.get("https://api.coingecko.com/api/v3/coins/markets");
     private static final HttpUrl COINALYZE = HttpUrl.get("https://api.coinalyze.net/v1/");
     private static final Set<String> WATCHED_ASSETS = Set.of("BTC", "ETH", "BTW", "ARIA");
@@ -44,15 +48,25 @@ class ProviderService {
     private final SignalHistory signalHistory;
     private final String geckoKey;
     private final String coinalyzeKey;
-    private final List<String> symbols;
+    private final ScanWatchlist watchlist;
     private final Map<String, Attempt> attempts = new ConcurrentHashMap<>();
     private Instant coinalyzePausedUntil = Instant.EPOCH;
+    private final ArrayDeque<ProviderUsage> recentCoinalyzeRequests = new ArrayDeque<>();
     private boolean refreshedCoverage;
+    private Instant coreStartedAt = Instant.EPOCH;
+    private Instant coreFinishedAt = Instant.EPOCH;
+    private Instant auxiliaryAttemptedAt = Instant.EPOCH;
+
+    private record ProviderUsage(Instant at, int cost) {}
 
     record Attempt(String status, Instant attemptedAt, Instant retryAt, String error) {}
     record Snapshot(Instant collectedAt, JsonNode data) {}
     record Feed(String id, String provider, Attempt attempt, Snapshot snapshot) {}
     record Overview(List<String> symbols, List<Feed> feeds, List<ProviderSignal> signals) {}
+    record Market(String symbol, String exchange, String asset, String quote) {}
+    record ScanEntry(String symbol, boolean enabled, Market market, Instant lastCompleteWindow) {}
+    record ScanView(long version, int limit, List<ScanEntry> entries) {}
+
 
     ProviderService(ProviderHttpClient http, ObjectMapper mapper, JdbcTemplate jdbc, Clock clock, SignalHistory signalHistory,
             @Value("${market.providers.coingecko-key:}") String geckoKey,
@@ -65,10 +79,8 @@ class ProviderService {
         this.signalHistory = signalHistory;
         this.geckoKey = geckoKey.strip();
         this.coinalyzeKey = coinalyzeKey.strip();
-        this.symbols = Arrays.stream(symbols.split(",")).map(String::strip).distinct().toList();
-        if (this.symbols.isEmpty() || this.symbols.size() > MAX_SYMBOLS || this.symbols.stream().anyMatch(s -> !ID.matcher(s).matches())) {
-            throw new IllegalArgumentException("Coinalyze 需要 1 至 " + MAX_SYMBOLS + " 个有效的供应商标的 ID");
-        }
+        this.watchlist = new ScanWatchlist(jdbc, mapper,
+                Arrays.stream(symbols.split(",")).map(String::strip).distinct().toList());
     }
 
     @Scheduled(initialDelay = 20000, fixedDelay = 300000)
@@ -90,22 +102,47 @@ class ProviderService {
     }
 
     @Scheduled(initialDelay = 30000, fixedRate = 300000)
-    void collectFutures() {
+    synchronized void collectFutures() {
         if (coinalyzeKey.isEmpty()) return;
-        long window = ProviderSignal.latestClosedWindow(clock.instant());
-        if (!clock.instant().isBefore(coinalyzePausedUntil)) refreshFutures(window);
-        signalHistory.record(evaluateWindows(window, window), clock.instant());
+        coreStartedAt = clock.instant();
+        var symbols = watchlist.read().enabledSymbols();
+        long window = ProviderSignal.latestClosedWindow(coreStartedAt);
+        try {
+            if (!coreStartedAt.isBefore(coinalyzePausedUntil)) {
+                Snapshot coverage = refreshCoverage();
+                if (coverage != null && !symbols.isEmpty()) {
+                    collectHistory(coverage, symbols, List.of(CANDLES, OPEN_INTEREST), window);
+                }
+            }
+            signalHistory.record(evaluateWindows(symbols, window, window), clock.instant());
+        } finally {
+            coreFinishedAt = clock.instant();
+        }
     }
 
-    private void refreshFutures(long window) {
+    @Scheduled(initialDelay = 150000, fixedRate = 300000)
+    synchronized void collectAuxiliaryFutures() {
+        Instant now = clock.instant();
+        if (coinalyzeKey.isEmpty() || now.isBefore(coinalyzePausedUntil)
+                || now.isBefore(coreFinishedAt.plusSeconds(60)) || now.isAfter(coreStartedAt.plusSeconds(180))
+                || !auxiliaryAttemptedAt.isBefore(coreStartedAt)) return;
         Snapshot coverage = load(COVERAGE);
-        if (coverage == null || coverage.collectedAt().isBefore(clock.instant().minus(1, ChronoUnit.DAYS))
-                || (!refreshedCoverage && !coverageIncludesConfiguredSymbols(coverage.data()))) {
+        if (coverage == null) return;
+        var symbols = watchlist.read().enabledSymbols();
+        if (symbols.isEmpty()) return;
+        auxiliaryAttemptedAt = now;
+        collectHistory(coverage, symbols, HISTORY.subList(2, HISTORY.size()),
+                ProviderSignal.latestClosedWindow(now));
+    }
+
+    private Snapshot refreshCoverage() {
+        Snapshot coverage = load(COVERAGE);
+        if (!refreshedCoverage || coverage == null
+                || coverage.collectedAt().isBefore(clock.instant().minus(1, ChronoUnit.DAYS))) {
             update(COVERAGE, () -> {
                 var selected = mapper.createArrayNode();
                 for (var row : coinalyze(COINALYZE.newBuilder().addPathSegment(COVERAGE).build())) {
-                    if (row.path("is_perpetual").asBoolean() && (WATCHED_ASSETS.contains(row.path("base_asset").asText())
-                            || symbols.contains(row.path("symbol").asText()))) {
+                    if (row.path("is_perpetual").asBoolean() && !row.path("symbol").asText().isBlank()) {
                         selected.add(pick(row, List.of("symbol", "exchange", "symbol_on_exchange", "base_asset",
                                 "quote_asset", "oi_lq_vol_denominated_in", "has_ohlcv_data", "has_long_short_ratio_data")));
                     }
@@ -115,10 +152,13 @@ class ProviderService {
             coverage = load(COVERAGE);
             refreshedCoverage = attempts.containsKey(COVERAGE) && "OK".equals(attempts.get(COVERAGE).status());
         }
-        if (coverage == null) return;
-        for (String feed : HISTORY) {
+        return coverage;
+    }
+
+    private void collectHistory(Snapshot coverage, List<String> symbols, List<String> feeds, long window) {
+        for (String feed : feeds) {
             if (clock.instant().isBefore(coinalyzePausedUntil)) break;
-            var eligible = eligibleSymbols(coverage.data(), feed);
+            var eligible = eligibleSymbols(coverage.data(), symbols, feed);
             if (eligible.isEmpty()) {
                 attempts.put(feed, new Attempt("UNSUPPORTED", clock.instant(), null, "选定标的没有可用的该类数据"));
                 continue;
@@ -127,13 +167,7 @@ class ProviderService {
         }
     }
 
-    private boolean coverageIncludesConfiguredSymbols(JsonNode coverage) {
-        var available = new java.util.HashSet<String>();
-        coverage.forEach(market -> available.add(market.path("symbol").asText()));
-        return available.containsAll(symbols);
-    }
-
-    private List<String> eligibleSymbols(JsonNode coverage, String feed) {
+    private List<String> eligibleSymbols(JsonNode coverage, List<String> symbols, String feed) {
         var eligible = symbols.stream().filter(symbol -> {
             for (var market : coverage) {
                 if (!market.path("symbol").asText().equals(symbol)) continue;
@@ -185,6 +219,18 @@ class ProviderService {
     }
 
     private JsonNode coinalyze(HttpUrl url) {
+        Instant now = clock.instant();
+        Instant cutoff = now.minusSeconds(60);
+        while (!recentCoinalyzeRequests.isEmpty() && !recentCoinalyzeRequests.getFirst().at().isAfter(cutoff)) {
+            recentCoinalyzeRequests.removeFirst();
+        }
+        String symbols = url.queryParameter("symbols");
+        int cost = symbols == null ? 1 : symbols.split(",").length;
+        int used = recentCoinalyzeRequests.stream().mapToInt(ProviderUsage::cost).sum();
+        if (used + cost > COINALYZE_CALLS_PER_MINUTE) {
+            throw new ProviderHttpClient.Failure("达到 Coinalyze 本机请求额度，等待下一轮", 60);
+        }
+        recentCoinalyzeRequests.addLast(new ProviderUsage(now, cost));
         return http.get(url, "api_key", coinalyzeKey);
     }
 
@@ -243,7 +289,7 @@ class ProviderService {
         }
     }
 
-    List<ProviderSignal> evaluateWindows(long start, long end) {
+    private List<ProviderSignal> evaluateWindows(List<String> symbols, long start, long end) {
         Snapshot candles = load(CANDLES);
         Snapshot oi = load(OPEN_INTEREST);
         return ProviderSignal.evaluateWindows(symbols, candles == null ? null : candles.data(),
@@ -255,11 +301,12 @@ class ProviderService {
         Snapshot oi = load(OPEN_INTEREST);
         if (candles == null || oi == null) return List.of();
         long end = ProviderSignal.latestClosedWindow(clock.instant());
-        return ProviderSignal.evaluateWindows(symbols, candles.data(), oi.data(),
+        return ProviderSignal.evaluateWindows(watchlist.read().enabledSymbols(), candles.data(), oi.data(),
                 end - 287L * ProviderSignal.BAR_SECONDS, end);
     }
 
     Overview overview(boolean summary) {
+        var symbols = watchlist.read().enabledSymbols();
         Map<String, String> feeds = new LinkedHashMap<>();
         feeds.put(COINS, "CoinGecko");
         feeds.put(COVERAGE, "Coinalyze");
@@ -271,11 +318,82 @@ class ProviderService {
             return new Feed(entry.getKey(), entry.getValue(), attempt, load(entry.getKey()));
         }).toList();
         List<ProviderSignal> signals = ProviderSignal.evaluate(symbols, results, clock.instant());
-        if (summary) {
-            results = results.stream().map(feed -> feed.id().equals(COINS) || feed.snapshot() == null
-                    ? feed : new Feed(feed.id(), feed.provider(), feed.attempt(),
-                            new Snapshot(feed.snapshot().collectedAt(), null))).toList();
-        }
+        results = results.stream().map(feed -> {
+            if (feed.snapshot() == null || feed.id().equals(COINS)) return feed;
+            if (summary) return new Feed(feed.id(), feed.provider(), feed.attempt(),
+                    new Snapshot(feed.snapshot().collectedAt(), null));
+            if (!feed.id().equals(COVERAGE)) return feed;
+            var visible = mapper.createArrayNode();
+            feed.snapshot().data().forEach(row -> {
+                if (WATCHED_ASSETS.contains(row.path("base_asset").asText())
+                        || symbols.contains(row.path("symbol").asText())) visible.add(row);
+            });
+            return new Feed(feed.id(), feed.provider(), feed.attempt(),
+                    new Snapshot(feed.snapshot().collectedAt(), visible));
+        }).toList();
         return new Overview(symbols, results, signals);
     }
+
+    ScanView scanView() {
+        return scanView(watchlist.read(), load(COVERAGE));
+    }
+
+    ScanView saveScan(ScanWatchlist.Config update) {
+        Snapshot coverage = load(COVERAGE);
+        var symbols = new HashSet<String>();
+        if (coverage != null) coverage.data().forEach(row -> {
+            if (scannable(row)) symbols.add(row.path("symbol").asText());
+        });
+        return scanView(watchlist.save(update, symbols), coverage);
+    }
+
+    List<Market> searchMarkets(String query) {
+        String term = query.strip().toUpperCase(Locale.ROOT);
+        if (term.length() > 80) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "搜索词过长");
+        Snapshot coverage = load(COVERAGE);
+        if (term.isEmpty() || coverage == null) return List.of();
+        var results = new java.util.ArrayList<Market>();
+        coverage.data().forEach(row -> {
+            if (!scannable(row)) return;
+            Market market = market(row);
+            if (market.asset().toUpperCase(Locale.ROOT).contains(term)
+                    || market.symbol().toUpperCase(Locale.ROOT).contains(term)) results.add(market);
+        });
+        return results.stream().sorted(Comparator
+                .comparing((Market item) -> !item.asset().equalsIgnoreCase(term))
+                .thenComparing(item -> !item.symbol().endsWith(".A"))
+                .thenComparing(Market::symbol)).limit(25).toList();
+    }
+
+    private ScanView scanView(ScanWatchlist.Config config, Snapshot coverage) {
+        Map<String, Market> markets = new HashMap<>();
+        if (coverage != null) coverage.data().forEach(row -> {
+            Market market = market(row);
+            markets.put(market.symbol(), market);
+        });
+        Map<String, Instant> latest = new HashMap<>();
+        if (!config.entries().isEmpty()) {
+            var symbols = config.entries().stream().map(ScanWatchlist.Entry::symbol).toList();
+            String placeholders = String.join(",", java.util.Collections.nCopies(symbols.size(), "?"));
+            jdbc.query("""
+                    SELECT symbol, MAX(window_epoch) FROM market_signal_history
+                    WHERE outcome IN ('MATCH', 'NO_MATCH') AND symbol IN (%s) GROUP BY symbol
+                    """.formatted(placeholders), row -> {
+                latest.put(row.getString(1), Instant.ofEpochSecond(row.getLong(2)));
+            }, symbols.toArray());
+        }
+        var entries = config.entries().stream().map(entry -> new ScanEntry(entry.symbol(), entry.enabled(),
+                markets.get(entry.symbol()), latest.get(entry.symbol()))).toList();
+        return new ScanView(config.version(), ScanWatchlist.MAX_ENABLED, entries);
+    }
+
+    private static boolean scannable(JsonNode row) {
+        return row.path("has_ohlcv_data").asBoolean() && "USDT".equals(row.path("quote_asset").asText());
+    }
+
+    private static Market market(JsonNode row) {
+        return new Market(row.path("symbol").asText(), row.path("exchange").asText(),
+                row.path("base_asset").asText(), row.path("quote_asset").asText());
+    }
+
 }

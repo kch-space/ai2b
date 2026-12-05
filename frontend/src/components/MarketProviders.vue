@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { panelFetch } from '../api/session'
+import ScanRange from './ScanRange.vue'
 
 const props = defineProps<{ overview?: boolean }>()
 
@@ -97,6 +98,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
     </p>
     <a v-if="overview" class="text-link" href="#/providers">查看配置方式 →</a>
   </section>
+  <ScanRange v-if="!overview && feeds.length" :signals="signals" />
   <section v-if="!overview && configured" class="panel">
     <h2>采集状态</h2>
     <div class="provider-table"><table>
@@ -139,7 +141,7 @@ onUnmounted(() => { clearInterval(timer); const request = controller; controller
     <h2>永续合约采样</h2>
     <p>扫描标的（{{ symbols.length }} 个合约）{{ symbols.join('、') }}</p>
     <details v-if="markets.length">
-      <summary>供应商覆盖目录（{{ markets.length }} 个市场）</summary>
+      <summary>关注币种的覆盖样本（{{ markets.length }} 个市场）</summary>
       <p v-for="asset in coveredAssets" :key="asset">{{ asset }} · {{ markets.filter(market => market.base_asset === asset).length }} 个市场</p>
       <p v-for="market in markets" :key="market.symbol">{{ market.symbol }} · {{ market.exchange }} · {{ market.base_asset }}/{{ market.quote_asset }}</p>
     </details>

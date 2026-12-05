@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -151,6 +152,50 @@ class ProviderServiceTest {
         assertThat(snapshot.data().get(0).path("history").get(12).has("bv")).isFalse();
         assertThat(ProviderSignal.evaluate(List.of(SYMBOL), overview.feeds(), CLOCK.instant().plusSeconds(300))
                 .getFirst().outcome()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void seedsTheDeploymentListAndPersistsDirectoryEditsAcrossInstances() throws Exception {
+        String path = "/api/v1/market-providers/scan";
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.limit").value(16))
+                .andExpect(jsonPath("$.entries[0].symbol").value("BTCUSDT_PERP.A"));
+        jdbc.update("INSERT INTO market_provider_snapshot (feed, collected_at, payload) VALUES (?,?,?)",
+                ProviderService.COVERAGE, java.sql.Timestamp.from(CLOCK.instant()), """
+                        [{"symbol":"BTWUSDT_PERP.A","exchange":"A","base_asset":"BTW","quote_asset":"USDT","has_ohlcv_data":true},
+                         {"symbol":"BTWUSD_PERP.0","exchange":"0","base_asset":"BTW","quote_asset":"USD","has_ohlcv_data":true}]
+                        """);
+        mvc.perform(get(path + "/markets").param("q", "btw")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].symbol").value("BTWUSDT_PERP.A"));
+        String update = """
+                {"version":0,"entries":[{"symbol":"BTCUSDT_PERP.A","enabled":false},{"symbol":"BTWUSDT_PERP.A","enabled":true}]}
+                """;
+        mvc.perform(put(path).contentType("application/json").content(update.replace("BTWUSDT_PERP.A", "UNKNOWN.A")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(path).contentType("application/json").content(update))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.entries[0].enabled").value(false));
+        mvc.perform(put(path).contentType("application/json").content(update)).andExpect(status().isConflict());
+
+        var oldWindow = Instant.ofEpochSecond(ProviderSignal.latestClosedWindow(CLOCK.instant()) - 300);
+        signalHistory.record(List.of(new ProviderSignal("BTCUSDT_PERP.A", "NO_MATCH", oldWindow,
+                "1", "0", 1, "COMPLETE", null)), oldWindow.plusSeconds(300));
+        var restarted = new ProviderService(http, mapper, jdbc, CLOCK, signalHistory, "", "dummy-coinalyze", "ETHUSDT_PERP.A");
+        assertThat(restarted.overview(false).symbols()).containsExactly("BTWUSDT_PERP.A");
+        when(http.get(any(), eq("api_key"), eq("dummy-coinalyze"))).thenAnswer(call -> {
+            HttpUrl url = call.getArgument(0);
+            if (!url.encodedPath().endsWith("/future-markets")) {
+                assertThat(url.queryParameter("symbols")).isEqualTo("BTWUSDT_PERP.A");
+            }
+            return mapper.createArrayNode();
+        });
+        restarted.collectFutures();
+        assertThat(signalHistory.page("BTCUSDT_PERP.A", "", CLOCK.instant().minusSeconds(900), CLOCK.instant(), 1, 30).total())
+                .isEqualTo(1);
+        assertThat(signalHistory.page("BTWUSDT_PERP.A", "UNKNOWN", CLOCK.instant().minusSeconds(600), CLOCK.instant(), 1, 30).total())
+                .isEqualTo(1);
     }
 
     private ProviderService service(String gecko, String coinalyze) {

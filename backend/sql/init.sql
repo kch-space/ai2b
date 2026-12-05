@@ -26,6 +26,12 @@ CREATE TABLE market_provider_snapshot (
     payload MEDIUMTEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS market_scan_watchlist (
+    id INT NOT NULL PRIMARY KEY,
+    version_number BIGINT NOT NULL,
+    entries_json TEXT NOT NULL
+);
+
 CREATE TABLE market_signal_history (
     symbol VARCHAR(80) NOT NULL,
     rule_version INT NOT NULL,

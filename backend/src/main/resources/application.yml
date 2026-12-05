@@ -44,7 +44,7 @@ market:
   providers:
     coingecko-key: ${COINGECKO_DEMO_API_KEY:CG-hxazNkUi6HgUi9VhmrqEDUBp}
     coinalyze-key: ${COINALYZE_API_KEY:3672417e-f91d-4e38-a15b-3e65a4692ef9}
-    coinalyze-symbols: ${COINALYZE_SYMBOLS:BTCUSDT_PERP.A,ETHUSDT_PERP.A,SOLUSDT_PERP.A,XRPUSDT_PERP.A,BNBUSDT_PERP.A,DOGEUSDT_PERP.A,ADAUSDT_PERP.A,BTWUSDT_PERP.A}
+    coinalyze-symbols: ${COINALYZE_SYMBOLS:BTCUSDT_PERP.A,BTWUSDT_PERP.A}
 # Only local administration. Real integrations are disabled until explicitly saved/enabled.
 integrations:
 
