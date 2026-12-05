@@ -1,0 +1,21 @@
+name: ai2b
+
+services:
+  backend:
+    extends:
+      file: backend/compose.services.yaml
+      service: backend
+    build: ./backend
+
+  frontend:
+    extends:
+      file: frontend/compose.services.yaml
+      service: frontend
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+
+networks:
+  panel:
+    name: ai2b_panel

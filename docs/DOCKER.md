@@ -1,6 +1,6 @@
 # Docker Compose 部署
 
-前端和后端分别从各自目录使用 Docker Compose 部署。前端由 [frontend/Dockerfile](../frontend/Dockerfile) 独立构建，Nginx 提供静态页面并转发 `/api/`。后端由 [backend/Dockerfile](../backend/Dockerfile) 独立打包 Spring Boot。后端直接连接已有 MySQL。默认只有前端发布到宿主机的 `http://127.0.0.1:8081/`。
+可以从仓库根目录同时部署前后端，也可以从各自目录分开部署。前端由 [frontend/Dockerfile](../frontend/Dockerfile) 独立构建，Nginx 提供静态页面并转发 `/api/`。后端由 [backend/Dockerfile](../backend/Dockerfile) 独立打包 Spring Boot。后端直接连接已有 MySQL。默认只有前端发布到宿主机的 `http://127.0.0.1:8081/`。
 
 ## 首次启动
 
@@ -32,8 +32,19 @@ mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 
 后端默认连接 SQL 创建的 `ai2b` 库。后端启动和重启只连接已初始化的数据库。
 
-- 依次在 `frontend/` 和 `backend/` 执行 `docker compose down`，宿主机 MySQL 继续运行。
 - 数据库与备份包含明文集成凭据。Compose 默认绑定宿主机回环地址。
+
+## 从根目录部署前后端
+
+配置根目录 `.env` 并初始化 MySQL 后，在仓库根目录执行：
+
+```sh
+docker compose up -d --build --wait
+```
+
+前端会在后端健康检查通过后启动，默认入口为 `http://127.0.0.1:8081/`。在根目录执行 `docker compose down` 可停止前后端，宿主机 MySQL 继续运行。
+
+如果此前从各自目录部署，请先在 `frontend/` 执行 `docker compose down`，再从根目录启动。根目录与独立后端使用同一个 Compose 项目名，原独立前端则是另一个项目，需先释放面板端口。
 
 ## 从各自目录独立部署
 
@@ -57,7 +68,7 @@ docker compose up -d --wait
 
 ## 从其他设备访问面板
 
-在根目录 `.env` 中配置前端端口绑定。可以绑定宿主机特定的局域网 IP，或用 `0.0.0.0` 监听所有 IPv4 网卡。改完后在 `frontend/` 执行 `docker compose up -d`，然后在浏览器打开宿主机的局域网 IP 和面板端口。
+在根目录 `.env` 中配置前端端口绑定。可以绑定宿主机特定的局域网 IP，或用 `0.0.0.0` 监听所有 IPv4 网卡。改完后，在部署目录执行 `docker compose up -d`，然后在浏览器打开宿主机的局域网 IP 和面板端口。
 
 ```dotenv
 AI2B_PANEL_BIND_IP=0.0.0.0
@@ -71,4 +82,4 @@ AI2B_PANEL_PORT=8081
 
 需要访问另一个域名、端口或挂载路径时，在根目录 `.env` 设置完整的 `AI2B_API_UPSTREAM`，例如 `https://api.example.com` 或带挂载前缀的 `https://api.example.com/panel`，无需追加 `/api`。Nginx 使用上游域名作为 HTTP Host。浏览器继续请求同源的 `/api/...`，Nginx 将其转发到 `https://api.example.com/panel/api/...`。查询参数会一并传递。所配的上游也需提供健康检查路由，例如 `/panel/actuator/health`。
 
-升级到支持这些配置的前端镜像时需要构建一次。之后修改端口时，依次在 `backend/` 和 `frontend/` 执行 `docker compose up -d --wait`。只修改上游 URL 时，更新前端容器即可。
+升级到支持这些配置的前端镜像时需要构建一次。使用根目录部署时，端口变更后执行 `docker compose up -d --wait`。分开部署时，在 `backend/`、`frontend/` 依次执行该命令。只修改上游 URL 时，更新前端容器即可。

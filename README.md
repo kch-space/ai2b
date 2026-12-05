@@ -29,7 +29,7 @@ Binance 采集、同步接口和价格规则已下线。当前数据库保存第
 
 ## Docker Compose 部署与启动
 
-需要 Docker Engine 和 Docker Compose 2.20.3 或更新版本。前端、后端独立构建，共用仓库根目录的 `.env`。后端连接已有 MySQL，前端由 Nginx 托管并转发 `/api/`。
+需要 Docker Engine 和 Docker Compose 2.20.3 或更新版本。前端、后端独立构建，可以从仓库根目录一起部署，共用根目录的 `.env`。后端连接已有 MySQL，前端由 Nginx 托管并转发 `/api/`。
 
 ### 1. 首次配置
 
@@ -60,29 +60,19 @@ docker run --rm -it ai2b-backend --hash-password
 mysql -h 127.0.0.1 -u mysql_admin -p < backend/sql/init.sql
 ```
 
-### 2. 分开启动前后端
+### 2. 同时启动前后端
 
-终端一，从仓库根目录启动后端。先确认已有 MySQL 可以从容器连接：
-
-```bash
-cd backend
-docker compose build
-docker compose up -d --wait
-```
-
-终端二，从仓库根目录启动前端：
+在仓库根目录执行：
 
 ```bash
-cd frontend
-docker compose build
-docker compose up -d --wait
+docker compose up -d --build --wait
 ```
 
-默认访问 [本机面板](http://127.0.0.1:8081/)。后端会创建共享网络，前端加入该网络后即可访问 API。只更新一端时，在对应目录重新执行构建和启动命令。
+默认访问 [本机面板](http://127.0.0.1:8081/)。前端会在后端健康检查通过后启动。还可以从 `backend/` 和 `frontend/` 分开部署。 [部署说明](docs/DOCKER.md)
 
 ### 3. 停止服务
 
-先在 `frontend/` 执行 `docker compose down`，再在 `backend/` 执行同一命令。宿主机 MySQL 继续运行。Flyway 会在后端启动时迁移配置指向的数据库。 [部署细节](docs/DOCKER.md)
+使用根目录部署时，在根目录执行 `docker compose down`。宿主机 MySQL 继续运行。
 
 ## Mac 本地开发启动
 
