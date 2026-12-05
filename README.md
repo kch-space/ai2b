@@ -29,7 +29,7 @@ Binance 采集、同步接口和价格规则已下线。V7 清理已退役的 Bi
 
 ## Docker Compose 部署与启动
 
-需要 Docker Engine 和 Docker Compose 2.20.3 或更新版本。前端、后端独立构建，共用仓库根目录的 `.env`。后端包含 Spring Boot 和 MySQL 两个服务，前端由 Nginx 托管并转发 `/api/`。
+需要 Docker Engine 和 Docker Compose 2.20.3 或更新版本。前端、后端独立构建，共用仓库根目录的 `.env`。后端连接已有 MySQL，前端由 Nginx 托管并转发 `/api/`。
 
 ### 1. 首次配置
 
@@ -47,13 +47,14 @@ docker run --rm -it ai2b-backend --hash-password
 | 环境变量 | 配置值 |
 | --- | --- |
 | `AI2B_MASTER_KEY` | 用 `openssl rand -base64 32` 生成。保存集成凭据后须保留同一主密钥。 |
-| `AI2B_DB_PASSWORD`、`AI2B_DB_ROOT_PASSWORD` | 分别用 `openssl rand -hex 24` 生成独立密码。 |
+| `AI2B_DB_HOST`、`AI2B_DB_PORT` | Docker Desktop 上的宿主机默认使用 `host.docker.internal:3306`，远程库填写容器可达的地址。 |
+| `AI2B_DB_NAME`、`AI2B_DB_USERNAME`、`AI2B_DB_PASSWORD` | 填写已有项目数据库的库名、用户名和密码。 |
 | `COINGECKO_DEMO_API_KEY`、`COINALYZE_API_KEY` | 按需填入已有数据源 Key，启用对应采集。 |
 | `AI2B_PANEL_PORT` | 默认 `8081`，可按需修改本机面板端口。 |
 
 ### 2. 分开启动前后端
 
-终端一，从仓库根目录启动后端和 MySQL：
+终端一，从仓库根目录启动后端。先确认已有 MySQL 可以从容器连接：
 
 ```bash
 cd backend
@@ -73,14 +74,14 @@ docker compose up -d --wait
 
 ### 3. 一键启动与停止
 
-也可以在仓库根目录统一启动三个服务：
+也可以在仓库根目录统一启动两个服务：
 
 ```bash
 docker compose up -d --build --wait
 docker compose ps
 ```
 
-两种方式择一使用。统一启动时在根目录执行 `docker compose down`。分开启动时，在前端、后端目录依次执行该命令。普通停止会保留 MySQL 数据卷，Flyway 会在后端启动时应用迁移。默认使用独立的容器数据库卷，现有开发库的数据需要另行迁入。面板默认只绑定本机，MySQL 端口仅在容器网络内使用。 [部署细节](docs/DOCKER.md)
+两种方式择一使用。统一启动时在根目录执行 `docker compose down`。分开启动时，在前端、后端目录依次执行该命令。Compose 只管理前后端。Flyway 会在后端启动时迁移配置指向的数据库。面板默认只绑定本机。 [部署细节](docs/DOCKER.md)
 
 ## Mac 本地开发启动
 
